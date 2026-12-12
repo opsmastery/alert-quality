@@ -24,7 +24,7 @@ dev = ["pytest>=8", "ruff>=0.6"]
 aqa = "aqa.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/opsmastery/alert-quality-analyzer"
+Homepage = "https://github.com/opsmastery/alert-quality"
 
 [build-system]
 requires = ["hatchling"]

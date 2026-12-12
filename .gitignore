@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Analysis output: never commit real alert history
+*.duckdb
+*.duckdb.wal
+aqa-out/
+aqa-demo/
+proposals/
+
+# Local config with real endpoints
+aqa.local.yaml
+.env

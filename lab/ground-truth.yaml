@@ -1,0 +1,31 @@
+# What aqa should find on the aqa-lab after about 7 days. Same cases as `aqa demo` (docs/demo.md),
+# produced live by noisemaker/app.py. The noisemaker writes the real incidents to data/incidents.csv
+# and what responders did to data/evidence.jsonl.
+rules:
+  HighErrorRate:
+    expect: good  # fires in checkout incidents; a rollback follows each one
+  CheckoutLatencyHigh:
+    expect: good
+    note: misses the checkout incidents that have no latency signal (about 3 in 10)
+  CPUHigh:
+    expect: [never_actioned, self_resolving, flapping, threshold_in_normal_range]
+    propose: demote, plus a backtested threshold
+  DiskLatencyHigh:
+    expect: [flapping]
+    propose: keep_firing_for from the sweep
+  KubePodCrashLooping:
+    expect: [duplicate]
+  KubePodRestartsHigh:
+    expect: [duplicate]
+    propose: inhibit while KubePodCrashLooping fires
+  OrdersQueueBacklog:
+    expect: [self_resolving]
+    note: catches the real orders backlogs, so it is tuned, not demoted
+  BillingHeartbeatMissing:
+    expect: protected  # expected: rare_and_actioned
+
+delivery_failures:
+  chat-infra: every infra notification fails (unresolvable host)
+
+missed_incidents:
+  search: no rule reads search errors

@@ -1,0 +1,32 @@
+# aqa-lab Prometheus. Separate from the tvt lab so its noise never touches tvt's ground truth.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    lab: aqa-lab
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: aqa-lab
+    honor_labels: true  # keep the app's own instance labels (node-a, node-b)
+    static_configs:
+      - targets: ["noisemaker:8000"]
+  # The billing heartbeat. The noisemaker removes this target during outages, so
+  # absent(up{job="billing-cron"}) fires the way it would for a deleted cron job.
+  - job_name: billing-cron
+    file_sd_configs:
+      - files: ["/etc/prometheus/sd/billing.json"]
+        refresh_interval: 30s
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

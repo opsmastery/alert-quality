@@ -1,0 +1,46 @@
+# aqa-lab: a small noisy stack for aqa's live test (AQA-115). Runs beside the tvt lab and shares nothing with it.
+name: aqa-lab
+
+services:
+  noisemaker:
+    build:
+      context: ./noisemaker
+      dockerfile: Containerfile
+    image: localhost/aqa-lab-noisemaker:latest
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    mem_limit: 128m
+
+  prometheus:
+    image: docker.io/prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=45d
+      - --web.enable-lifecycle
+    ports: ["127.0.0.1:19190:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./data/sd:/etc/prometheus/sd:ro
+      - prometheus-data:/prometheus
+    depends_on: [noisemaker]
+    restart: unless-stopped
+    mem_limit: 512m
+
+  alertmanager:
+    image: docker.io/prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    ports: ["127.0.0.1:19193:9093"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./secrets:/etc/alertmanager/secrets:ro
+      - alertmanager-data:/alertmanager
+    depends_on: [noisemaker]
+    restart: unless-stopped
+    mem_limit: 128m
+
+volumes:
+  prometheus-data:
+  alertmanager-data:

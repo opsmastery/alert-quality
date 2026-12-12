@@ -1,0 +1,23 @@
+# Contributing
+
+Thanks for helping. Issues and pull requests are welcome.
+
+## Setup
+
+```bash
+uv venv && source .venv/bin/activate && uv pip install -e ".[dev]"
+pytest -q
+ruff check . && ruff format --check .
+```
+
+## Ground rules
+
+- Tests come with every change. `pytest -q`, `ruff check .` and `ruff format --check .` must pass.
+- Results must be deterministic: no wall-clock time, unseeded randomness or unordered iteration in anything that ends up in a report.
+- Sources stay read-only, every request carries the `aqa` source tag, and a failing source fails the run. Never return partial results silently.
+- aqa never changes alerting on its own. New fixes are written as proposals for a human to review.
+- New dependencies need a permissive license (MIT, BSD, Apache-2.0, ISC) and a one-line reason in the PR.
+- A change in public behavior updates the docs in the same PR. Hard-to-reverse decisions get an ADR in `docs/adr/`.
+- Commits follow Conventional Commits with the task ID, for example `feat(backtest): sweep keep_firing_for (AQA-109)`.
+
+Never include real alert history, customer data or credentials in issues, tests or fixtures. Synthetic data is enough.

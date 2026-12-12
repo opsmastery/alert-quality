@@ -1,0 +1,47 @@
+# Example aqa.yaml for a Prometheus + Alertmanager + PagerDuty stack.
+window:
+  days: 30
+timezone: America/Chicago
+shift_hours: 168
+
+sources:
+  prometheus:
+    url: http://prometheus:9090
+    step: 60s
+    # token_env: PROMETHEUS_TOKEN
+  alertmanager:
+    url: http://alertmanager:9093
+  pagerduty:
+    token_env: PAGERDUTY_API_TOKEN
+    service_ids: [PABC123, PDEF456]
+  incidents_csv: incidents.csv
+  evidence:
+    - evidence/deploys.jsonl
+    - evidence/tickets.csv
+
+rule_files:
+  - ../alert-rules/rules/**/*.yaml
+
+defaults:
+  window: 60m
+  actioned_if_any:
+    - incident_linked
+    - change_on_service
+    - runbook_executed
+    - ticket_created: { within: 24h }
+  not_actioned_if_any:
+    - silenced
+    - resolved_before_ack
+
+teams:
+  database:
+    window: 4h
+    actioned_if_any:
+      - note_contains: ["vacuum", "failover", "query killed"]
+  payments:
+    actioned_if_any:
+      - ticket_created: { within: 2h, project: PAY }
+
+rules:
+  HeartbeatMissing:
+    expected: rare_and_actioned

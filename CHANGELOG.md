@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `aqa init`, `check`, `ingest`, `report`, `propose`, `demo` and `version`.
+- Read-only ingest from the Alertmanager webhook archive, Prometheus `ALERTS`, Alertmanager silences and delivery-failure metrics, PagerDuty incidents and log entries, an incident CSV and an evidence feed. Any source failure fails the run.
+- One DuckDB store per analysis.
+- Per-rule metrics, grades and confidence; team roll-ups; incident coverage and missed incidents.
+- A policy file for "actioned" with team and rule overrides, a labelling sample and calibration.
+- Detectors: never actioned, self-resolving, flapping, duplicate, delivery failures, threshold inside the normal range.
+- Backtest engine: one chunked range query per rule leaf, in-memory sweep of threshold, `for` and `keep_firing_for`, compound rules, lead-time credit and a noise budget.
+- HTML and JSON reports (`aqa.report/v1`).
+- Proposals: rule edits that keep comments, validation with `promtool` when available, PR description, Alertmanager inhibitions, and `--apply` to a new branch with a draft PR.
+- `aqa demo` on synthetic lab cases.

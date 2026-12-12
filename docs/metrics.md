@@ -1,0 +1,45 @@
+# Metrics, detectors and grades
+
+## Joining the timeline
+
+Each firing (one interval of one label set) is matched to the page of the same rule that started closest to it, within `detectors.page_match.within` (5 minutes). A page with no firing still counts, so a missing archive doesn't hide pages. With a paging source, firings without a page are counted as firings but not pages. Without one, every firing is treated as a page and the report says so.
+
+## Per-rule metrics
+
+| Metric | Definition |
+| --- | --- |
+| `firings` | Firing intervals in the window |
+| `pages` | Firings that paged |
+| `instances` | Distinct label sets: findings are one per rule, with this count |
+| `actionable_rate` | Actioned pages divided by judged pages (see [policy.md](policy.md)); empty when confidence is unknown |
+| `self_resolve_rate` | Pages that resolved before anyone acknowledged them (needs a paging source) |
+| `short_lived_rate` | Firings that lasted no longer than `self_resolving.max_duration` |
+| `flap_episodes` | Separate bursts of `cycles` or more starts of the same instance within `within` |
+| `median_tta_min` | Median minutes from page to first acknowledgement |
+| `after_hours_pages` | Pages starting between `after_hours.start` and `.end` in `timezone` |
+| `incidents_first`, `incidents_late` | Incidents where this rule was the first alert, or fired later. An alert counts if it starts between `lead_time` before the incident and its end, and its service (and team) match when both sides have one |
+
+Team roll-ups: rules, pages, pages per shift, noise ratio (pages not actioned), after-hours pages and missed incidents (incidents with no alert). An incident without a team is assigned to the team whose alerts cover its service.
+
+## Grade
+
+A score from 0 to 100, then a letter (A at 85+, B 70+, C 55+, D 40+, F below):
+
+- start at 100
+- subtract `(1 - actionable_rate) × 50` when the rate is known
+- subtract `short_lived_rate × 25`
+- subtract 15 if the rule flapped
+- add 10 if it caught any incident, capped at 100
+
+The grade sits next to its confidence and the evidence behind it. A grade on low or unknown confidence rests on less evidence; read it that way.
+
+## Detectors
+
+| Detector | Trigger (defaults) | Proposed change |
+| --- | --- | --- |
+| Delivery failure | `alertmanager_notifications_failed_total` increased over the window | None: fix the integration. Reported at the top |
+| Never actioned | 10+ pages per 30 days and under 10% actioned; not `expected: rare_and_actioned` | Demote to `severity: ticket`. If the rule caught an incident, no demotion: tune it instead |
+| Self-resolving | Over 50% of 5+ firings cleared within 5 minutes | The backtested setting (usually a longer `for`) |
+| Flapping | 2+ bursts of 3+ cycles within an hour | The backtested setting, with `keep_firing_for` swept |
+| Duplicate | Fires within 2 minutes of another rule more than 80% of the time (5+ firings) | An Alertmanager inhibition: the rule people act on more inhibits the other, `equal` on shared labels |
+| Threshold inside normal range | The current threshold is inside median plus 3×MAD of the metric (found by the backtest) | The backtested setting |

@@ -1,0 +1,12 @@
+# Known limits (v0.1.0)
+
+Listed so nobody has to find them the hard way.
+
+- **PromQL is split, not parsed.** Thresholds are found at the top level of each `and`/`or`/`unless` leaf. Comparisons with `bool`, vector-to-vector comparisons and anything aqa can't split are opaque: only `for` and `keep_firing_for` are swept for them. `aqa check` shows how each rule will be treated.
+- **One threshold per rule is swept.** On compound rules the first threshold leaf is swept; the others keep their values.
+- **Simulation accuracy is one evaluation interval.** Range queries at the step approximate rule evaluation; series that appear and disappear between steps can differ slightly. Compare `observed_firings` with `simulated_current_alerts`.
+- **Recording rules are queried as they are now.** If a recording rule a rule depends on changed during the window, the backtest replays today's data, not what the rule saw.
+- **Incident coverage needs incident records.** Without them there is no coverage, no missed incidents, and backtests use the noise budget. "First alert after a human noticed" isn't detected yet (the CSV has no detection time).
+- **Pages are matched to rules by title.** PagerDuty incidents are matched to rules with `pagerduty.rule_pattern` (Alertmanager's default title format). Custom titles need a custom pattern.
+- **PagerDuty classic pagination stops at 10,000 results.** aqa fails instead of truncating: narrow the window or set `service_ids`.
+- **Not yet:** Opsgenie, Grafana OnCall and incident.io sources; GitLab merge requests are opened with `glab` but only GitHub is tested end to end; the wrong-severity, cause-based, missed-incident rule drafting and 2026 detectors (silent rule, renamed signal, unroutable alert, uncovered service); reading rule signals and cost from tvt's export file.

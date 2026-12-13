@@ -65,6 +65,7 @@ DEFAULTS: dict[str, Any] = {
         "max_points_per_query": 11000,
     },
     "propose": {"demote_label": "severity", "demote_to": "ticket"},
+    "calibration": {"min_support": 2, "max_within": "7d"},
     "missed_incident": {
         "slo_target": 0.999,
         # Tried per service with $service replaced; one range query each. Ratios use [5m]

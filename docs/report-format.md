@@ -16,4 +16,4 @@
 | `backtests` | Per rule: mode, step, queries, baseline, observed and simulated firings, current, recommended, reason and the full `grid` |
 | `incidents` | Coverage per incident: first rule, first alert, detection delay, other rules, `alerts` (firings that matched), `detected`, `late` (first alert after `detected`), `missed` |
 | `label_sample` | Pages to label for calibration |
-| `calibration` | Agreement per team and disagreements, when `--labels` was given |
+| `calibration` | Agreement per team, disagreements and `suggestions` (policy edits with the labels each fixes and breaks), when `--labels` was given |

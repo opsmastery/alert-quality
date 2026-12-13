@@ -73,3 +73,5 @@ All sources are read-only. Configure the ones you have.
 | --- | --- |
 | `propose.demote_label`, `propose.demote_to` | `severity`, `ticket` |
 | `labels_sample_size` | `15` pages per team in the labelling sample |
+| `calibration.min_support` | `2`: labelled pages that must agree before a policy edit is suggested |
+| `calibration.max_within` | `7d`: how far after a page to look for evidence a longer window would reach |

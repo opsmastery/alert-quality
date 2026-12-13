@@ -65,6 +65,39 @@ DEFAULTS: dict[str, Any] = {
         "max_points_per_query": 11000,
     },
     "propose": {"demote_label": "severity", "demote_to": "ticket"},
+    "missed_incident": {
+        "slo_target": 0.999,
+        # Tried per service with $service replaced; one range query each. Ratios use [5m]
+        # (the burn-rate draft swaps in [1h] for its long window).
+        "signals": [
+            {
+                "name": "error ratio",
+                "kind": "ratio",
+                "expr": 'sum(rate(http_requests_errors_total{service="$service"}[5m])) / '
+                'sum(rate(http_requests_total{service="$service"}[5m]))',
+            },
+            {
+                "name": "5xx ratio",
+                "kind": "ratio",
+                "expr": 'sum(rate(http_requests_total{service="$service",code=~"5.."}[5m])) / '
+                'sum(rate(http_requests_total{service="$service"}[5m]))',
+            },
+            {
+                "name": "5xx ratio (OpenTelemetry)",
+                "kind": "ratio",
+                "expr": "sum(rate(http_server_request_duration_seconds_count"
+                '{service_name="$service",http_response_status_code=~"5.."}[5m])) / '
+                "sum(rate(http_server_request_duration_seconds_count"
+                '{service_name="$service"}[5m]))',
+            },
+            {
+                "name": "p99 latency",
+                "kind": "latency",
+                "expr": "histogram_quantile(0.99, sum by (le) "
+                '(rate(http_request_duration_seconds_bucket{service="$service"}[5m])))',
+            },
+        ],
+    },
     "labels_sample_size": 15,
 }
 

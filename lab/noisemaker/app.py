@@ -210,7 +210,8 @@ class World:
             self.latency_sum += n * median * 1.13
             srps = 15.0
             self.search_requests += srps * dt
-            serr = 0.25 if self.s.active(now, "search_incident") else 0.003
+            # Search errors start climbing 5 minutes before the incident: the leading signal.
+            serr = 0.25 if self.s.active(now + 300, "search_incident") else 0.003
             self.search_errors += srps * dt * serr
             for node in NODES:
                 u = self.cpu_util(node, now)

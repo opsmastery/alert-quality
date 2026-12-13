@@ -9,6 +9,7 @@ from .analyze import Analysis, analyze, calibrate, label_sample
 from .backtest import Backtester, BacktestResult, RangeSource
 from .config import Config
 from .detectors import Finding, run_detectors
+from .draft import draft_missed
 from .rules import RuleSet
 from .store import Dataset
 from .timeutil import iso
@@ -27,6 +28,8 @@ def run(
     analysis = analyze(ds, cfg)
     findings = run_detectors(analysis, cfg, rules)
     backtests = _backtests(analysis, findings, cfg, rules, source, step_s)
+    findings += draft_missed(analysis, cfg, source, step_s)
+    findings.sort(key=Finding.sort_key)
     return build_report(analysis, findings, backtests, cfg, rules, source, labels)
 
 
@@ -197,6 +200,7 @@ def build_report(
             "after_hours_pages": sum(t.after_hours_pages for t in analysis.teams),
             "incidents": len(analysis.coverage),
             "missed_incidents": sum(1 for c in analysis.coverage if c.first_rule is None),
+            "late_detections": sum(1 for c in analysis.coverage if c.late),
             "findings": dict(sorted(by_detector.items())),
             "paging_connected": analysis.paging_connected,
             "evidence_connected": analysis.evidence_connected,
@@ -221,6 +225,8 @@ def build_report(
                 "detection_delay_min": c.delay_min,
                 "rules": c.rules,
                 "alerts": c.alerts,
+                "detected": iso(c.incident.detected),
+                "late": c.late,
                 "missed": c.first_rule is None,
             }
             for c in analysis.coverage

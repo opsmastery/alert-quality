@@ -77,6 +77,7 @@ class Incident:
     service: str = ""
     team: str = ""
     source: str = "csv"
+    detected: datetime | None = None  # when people noticed; an alert after this was late
 
 
 # Evidence kinds the policy understands. See docs/policy.md.

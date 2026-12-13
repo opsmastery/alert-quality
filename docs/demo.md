@@ -14,6 +14,6 @@ The window is November 2026 (30 days at a 1-minute step).
 | `OrdersQueueBacklog` | Lag spikes that clear in minutes, one real incident, and a nightly reindex declared as a change window | Self-resolving; fires during maintenance, with a daily `time_intervals` entry; wrong severity at night; caught an incident, so tuned and not demoted |
 | `BillingHeartbeatMissing` | `absent()`, rare and actioned | Protected by `expected: rare_and_actioned` |
 | (Slack receiver) | 37 of 412 notifications failed | Delivery failure at the top of the report |
-| (search service) | Incident with no alert at all | Missed incident for the search team |
+| (search service) | Incident with no alert at all; its error ratio climbs 6 minutes before | Missed incident for the search team, with a drafted `SearchErrorBudgetBurn` burn-rate rule |
 
 Paging history and delivery failures are written straight into the demo store in place of PagerDuty and Prometheus. Nothing in the demo is real data.

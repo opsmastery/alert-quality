@@ -55,6 +55,34 @@ class Proposal:
     validation: list[str]
     body: str = ""
     title: str = ""
+    drafted: list[dict] = field(default_factory=list)  # findings that carry a new rule
+
+
+DRAFTED_FILE = "aqa-drafted-rules.yml"
+
+
+def drafted_rules_yaml(rules: list[dict]) -> str:
+    """A rule file holding the drafted rules, one group, multi-line expressions as blocks."""
+    import io
+
+    from ruamel.yaml.scalarstring import LiteralScalarString
+
+    group = []
+    for r in rules:
+        r = dict(r)
+        if "\n" in r["expr"]:
+            r["expr"] = LiteralScalarString(r["expr"] + "\n")
+        group.append(r)
+    y = YAML()
+    y.default_flow_style = False
+    y.width = 4096
+    buf = io.StringIO()
+    buf.write(
+        "# Drafted by aqa from incidents no alert caught. Review every rule before merging:\n"
+        "# each one was simulated over the analysis window, but it is a draft.\n"
+    )
+    y.dump({"groups": [{"name": "aqa-drafted", "rules": group}]}, buf)
+    return buf.getvalue()
 
 
 def build_proposal(
@@ -66,11 +94,20 @@ def build_proposal(
     demote_label = cfg.get("propose", "demote_label")
     demote_to = cfg.get("propose", "demote_to")
 
+    drafted: list[dict] = []
     for f in report["findings"]:
         change = f.get("change")
         if not change:
             continue
         kind = change["kind"]
+        if kind == "new_rule":
+            if rules.get(change["rule"]["alert"]) is not None:
+                skipped.append(
+                    f"{change['rule']['alert']}: a rule with this name already exists; draft not written"
+                )
+                continue
+            drafted.append(f)
+            continue
         if kind == "inhibit":
             entry = {
                 "source_matchers": [f'alertname="{change["source"]}"'],
@@ -144,6 +181,13 @@ def build_proposal(
         new = dump(rf)
         if new != rf.text:
             files[rf.path] = new
+    if drafted:
+        first = sorted(rf.path for rf in rules.files)
+        folder = first[0].parent if first else Path.cwd()
+        path = folder / DRAFTED_FILE
+        if path.exists():
+            raise ProposeError(f"{path} already exists: merge or remove it before drafting again")
+        files[path] = drafted_rules_yaml([f["change"]["rule"] for f in drafted])
     validation += _validate(files, runner)
     proposal = Proposal(
         changes=[c for c in sorted(changes.values(), key=lambda c: c.rule) if c.lines],
@@ -151,6 +195,7 @@ def build_proposal(
         files=files,
         skipped=skipped,
         validation=validation,
+        drafted=drafted,
     )
     proposal.title, proposal.body = render_body(report, proposal)
     return proposal
@@ -253,6 +298,27 @@ def render_body(report: dict, proposal: Proposal) -> tuple[str, str]:
         lines.append(_inhibit_yaml(proposal.inhibit_rules).rstrip())
         lines.append("```")
         lines.append("")
+    if proposal.drafted:
+        lines.append("## Drafted rules (missed incidents)")
+        lines.append("")
+        lines.append(
+            f"New rules in `{DRAFTED_FILE}`, drafted from the signal that led incidents no alert "
+            "caught. Each was simulated over the window. Review them: they are drafts."
+        )
+        lines.append("")
+        for f in proposal.drafted:
+            ev = f["evidence"]
+            rule = f["change"]["rule"]
+            lines.append(f"### `{rule['alert']}` ({ev['signal']}, {ev['form'].replace('_', ' ')})")
+            lines.append("")
+            lines.append(f"- {f['summary']}")
+            lines.append(f"- {f['fix']}")
+            lines.append(f"- Incidents: {', '.join(ev['incidents'])}")
+            lines.append("")
+            lines.append("```yaml")
+            lines.append(drafted_rules_yaml([rule]).split("rules:\n", 1)[1].rstrip())
+            lines.append("```")
+            lines.append("")
     if proposal.skipped:
         lines.append("## Not proposed")
         lines.append("")
@@ -318,6 +384,7 @@ def write_proposal(proposal: Proposal, out_dir: Path, rule_files: list[Path]) ->
             for c in proposal.changes
         ],
         "inhibit_rules": proposal.inhibit_rules,
+        "drafted_rules": [f["change"]["rule"] for f in proposal.drafted],
         "skipped": proposal.skipped,
         "validation": proposal.validation,
     }

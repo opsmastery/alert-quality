@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS pages (
 CREATE TABLE IF NOT EXISTS incidents (
     incident_id VARCHAR, name VARCHAR, start_ts TIMESTAMP, end_ts TIMESTAMP, service VARCHAR,
     team VARCHAR, source VARCHAR);
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS detected_ts TIMESTAMP;
 CREATE TABLE IF NOT EXISTS evidence (
     ts TIMESTAMP, kind VARCHAR, service VARCHAR, team VARCHAR, rule VARCHAR,
     fingerprint VARCHAR, ref VARCHAR, text VARCHAR, project VARCHAR, end_ts TIMESTAMP,
@@ -137,7 +138,8 @@ class Store:
     def add_incidents(self, incidents: list[Incident]) -> None:
         if incidents:
             self.conn.executemany(
-                "INSERT INTO incidents VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO incidents (incident_id, name, start_ts, end_ts, service, team, source, "
+                "detected_ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
                     [
                         i.incident_id,
@@ -147,6 +149,7 @@ class Store:
                         i.service,
                         i.team,
                         i.source,
+                        _naive(i.detected),
                     ]
                     for i in incidents
                 ],
@@ -226,10 +229,20 @@ class Store:
                 )
             )
         for row in self.conn.execute(
-            "SELECT * FROM incidents ORDER BY start_ts, incident_id"
+            "SELECT incident_id, name, start_ts, end_ts, service, team, source, detected_ts "
+            "FROM incidents ORDER BY start_ts, incident_id"
         ).fetchall():
             ds.incidents.append(
-                Incident(row[0], row[1], _aware(row[2]), _aware(row[3]), row[4], row[5], row[6])
+                Incident(
+                    row[0],
+                    row[1],
+                    _aware(row[2]),
+                    _aware(row[3]),
+                    row[4],
+                    row[5],
+                    row[6],
+                    _aware(row[7]),
+                )
             )
         for row in self.conn.execute("SELECT * FROM evidence ORDER BY ts, kind, ref").fetchall():
             ds.evidence.append(

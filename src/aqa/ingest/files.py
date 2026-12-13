@@ -12,7 +12,7 @@ from .http import SourceError
 
 
 def read_incidents_csv(path: Path) -> list[Incident]:
-    """Read ``start,end,name`` rows (plus optional ``service``, ``team``, ``id`` columns).
+    """Read ``start,end,name`` rows (plus optional ``service``, ``team``, ``id``, ``detected``).
 
     This is the way in when there is no paging tool access yet: an export from postmortems or a
     tracker is enough.
@@ -27,6 +27,7 @@ def read_incidents_csv(path: Path) -> list[Incident]:
             try:
                 start = parse_time(row["start"])
                 end = parse_time(row["end"])
+                detected = parse_time(row.get("detected") or None)
             except ValueError as exc:
                 raise SourceError(f"{path}:{n}: {exc}") from exc
             if start is None:
@@ -42,6 +43,7 @@ def read_incidents_csv(path: Path) -> list[Incident]:
                     service=(row.get("service") or "").strip(),
                     team=(row.get("team") or "").strip(),
                     source="csv",
+                    detected=detected,
                 )
             )
     out.sort(key=lambda i: (i.start, i.incident_id))

@@ -7,10 +7,12 @@ import importlib.util
 import json
 import math
 import sys
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+
+from aqa.timeutil import UTC
 
 APP = Path(__file__).resolve().parents[1] / "lab" / "noisemaker" / "app.py"
 

@@ -249,6 +249,7 @@ def test_demo_end_to_end_is_deterministic(tmp_path):
     ).read_text()
     s = r1["summary"]
     assert s["findings"] == {
+        "cause_based": 2,
         "delivery_failure": 1,
         "duplicate": 1,
         "fires_during_maintenance": 1,
@@ -256,6 +257,7 @@ def test_demo_end_to_end_is_deterministic(tmp_path):
         "never_actioned": 4,
         "self_resolving": 2,
         "threshold_in_normal_range": 1,
+        "wrong_severity": 1,
     }
     assert s["missed_incidents"] == 1
     # Observed history equals the simulated current setting for every backtested rule.

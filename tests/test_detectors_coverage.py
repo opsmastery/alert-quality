@@ -150,3 +150,108 @@ def test_daily_windows_become_a_time_interval_without_weekdays():
         "location": "UTC",
     }
     assert "every day" in f.fix
+
+
+CAUSE_RULES = """\
+groups:
+  - name: g
+    rules:
+      - alert: MemHigh
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+        labels: {severity: page}
+      - alert: ErrorsHigh
+        expr: sum(rate(http_requests_errors_total[5m])) > 1
+        labels: {severity: page}
+"""
+
+
+def _paged(rule, start_min, ack_min, **labels):
+    from aqa.models import Page
+
+    f = firing(rule, at(start_min), at(start_min + 30), **labels)
+    p = Page(
+        f"P-{rule}-{start_min}",
+        rule,
+        f"[FIRING:1] {rule}",
+        "pg",
+        "db",
+        at(start_min),
+        at(ack_min) if ack_min is not None else None,
+        at(start_min + 30),
+        "high",
+    )
+    return f, p
+
+
+def _night_dataset(ack_at_night: bool):
+    from aqa.models import Incident
+
+    firings, pages = [], []
+    for day in range(6):
+        start = day * 1440 + 2 * 60  # 02:00 UTC, after hours
+        ack = start + 10 if ack_at_night else day * 1440 + 8 * 60 + 30  # 08:30, morning
+        f, p = _paged("NightOwl", start, ack)
+        firings.append(f)
+        pages.append(p)
+    incidents = [Incident("I1", "elsewhere", at(20000), at(20030), service="api")]
+    return Dataset(
+        T0,
+        T0 + timedelta(days=30),
+        ["alertmanager_archive", "pagerduty"],
+        firings,
+        pages=pages,
+        incidents=incidents,
+    )
+
+
+def test_wrong_severity_when_night_pages_wait_for_morning():
+    cfg = make_config({"timezone": "UTC"})
+    found = [
+        f
+        for f in run_detectors(analyze(_night_dataset(False), cfg), cfg)
+        if f.detector == "wrong_severity"
+    ]
+    assert [f.rule for f in found] == ["NightOwl"]
+    assert found[0].change == {"kind": "demote"} and found[0].evidence["waited_until_morning"] == 6
+
+    answered = [
+        f
+        for f in run_detectors(analyze(_night_dataset(True), cfg), cfg)
+        if f.detector == "wrong_severity"
+    ]
+    assert answered == []
+
+
+def test_cause_based_needs_cause_metrics_pages_and_incident_records(tmp_path):
+    from aqa.models import Incident
+
+    (tmp_path / "rules.yml").write_text(CAUSE_RULES)
+    rules = load_rules([tmp_path / "rules.yml"])
+    firings = [firing("MemHigh", at(100 * i), at(100 * i + 10)) for i in range(6)]
+    firings += [firing("ErrorsHigh", at(100 * i + 50), at(100 * i + 60)) for i in range(6)]
+    incidents = [Incident("I1", "api down", at(5000), at(5030), service="api")]
+    ds = Dataset(T0, T0 + timedelta(days=7), ["alertmanager_archive"], firings, incidents=incidents)
+    cfg = make_config()
+    found = [f for f in run_detectors(analyze(ds, cfg), cfg, rules) if f.detector == "cause_based"]
+    assert [f.rule for f in found] == ["MemHigh"]
+    assert found[0].evidence["cause_metrics"] == [
+        "node_memory_MemAvailable_bytes",
+        "node_memory_MemTotal_bytes",
+    ]
+    assert found[0].change is None and "burn-rate" in found[0].fix
+
+    ds.incidents = []
+    assert not [
+        f for f in run_detectors(analyze(ds, cfg), cfg, rules) if f.detector == "cause_based"
+    ]
+
+
+def test_metric_names_skip_functions_labels_keywords_and_numbers():
+    from aqa.detectors import metric_names
+
+    expr = (
+        'histogram_quantile(0.99, sum by (le, service) (rate(http_request_duration_seconds_bucket{service="a"}[5m])))'
+        " > 0.5 and on (service) sum by (service) (rate(http_requests_total[5m] offset 1h)) > 1e3"
+    )
+    assert metric_names(expr) == ["http_request_duration_seconds_bucket", "http_requests_total"]
+    assert metric_names('absent(up{job="billing-cron"})') == ["up"]

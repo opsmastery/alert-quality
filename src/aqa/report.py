@@ -15,6 +15,8 @@ DETECTOR_TITLES = {
     "threshold_in_normal_range": "Threshold inside normal range",
     "fires_during_maintenance": "Fires during maintenance",
     "silent_rule": "Silent rule",
+    "wrong_severity": "Wrong severity",
+    "cause_based": "Cause-based paging",
 }
 
 CSS = """

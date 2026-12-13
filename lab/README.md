@@ -21,13 +21,13 @@ A small, noisy Prometheus and Alertmanager stack for aqa's live test (AQA-115). 
 
 2. `make up`. It runs `make check` (promtool and amtool) first, and starts Alertmanager only once `secrets/pd-routing-key` exists.
 3. Wait about 7 days.
-4. On a workstation, copy `data/` from the lab host, forward ports 19190 and 19193, set `service_ids` in `aqa.yaml`, then:
+4. On a workstation with aqa installed:
 
    ```
-   aqa ingest --config aqa.yaml && aqa report --config aqa.yaml && aqa propose --config aqa.yaml
+   AQA_LAB_PD_SERVICE=PXXXXXX lab/run-analysis.sh
    ```
 
-   Compare the report with `ground-truth.yaml`.
+   It copies `data/` from the lab host (`AQA_LAB_HOST`, default `mini`), forwards ports 19190 and 19193, runs `aqa ingest`, `report` and `propose` over the window since the lab started, and scores the report with `score.py` against `ground-truth.yaml`. Output goes to `lab/out/`. It exits 1 if any check fails.
 
 ## Notes
 

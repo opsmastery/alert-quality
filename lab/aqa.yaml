@@ -2,7 +2,7 @@
 # Prometheus and Alertmanager forwarded (see README.md) and data/ copied from the lab host.
 window:
   days: 7
-timezone: America/Chicago
+timezone: America/Denver
 shift_hours: 168
 
 sources:

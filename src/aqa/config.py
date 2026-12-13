@@ -108,6 +108,9 @@ KNOWN_SOURCES = {
     "prometheus",
     "alertmanager",
     "pagerduty",
+    "opsgenie",
+    "grafana_oncall",
+    "incident_io",
     "incidents_csv",
     "evidence",
 }
@@ -248,7 +251,9 @@ sources:
   # pagerduty:
   #   token_env: PAGERDUTY_API_TOKEN       # a read-only REST API key
   #   service_ids: [PXXXXXX]
-  # incidents_csv: incidents.csv           # start,end,name[,service,team]
+  # opsgenie:                             # or grafana_oncall: / incident_io: (docs/sources.md)
+  #   token_env: OPSGENIE_API_KEY
+  # incidents_csv: incidents.csv           # start,end,name[,service,team,detected]
   # evidence: evidence/*.jsonl             # deploys, tickets, runbooks: see docs/policy.md
 
 rule_files:

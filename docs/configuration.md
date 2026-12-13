@@ -27,6 +27,7 @@ All sources are read-only. Configure the ones you have.
 | `pagerduty.token_env` | Environment variable with a read-only REST key (default `PAGERDUTY_API_TOKEN`) |
 | `pagerduty.service_ids` | Limit to these services |
 | `pagerduty.rule_pattern` | Regex whose first group is the rule name in an incident title. The default reads Alertmanager's `[FIRING:n] AlertName ...` |
+| `opsgenie`, `grafana_oncall`, `incident_io` | Other paging and incident sources. See [sources.md](sources.md) |
 | `incidents_csv` | `start,end,name` rows, plus optional `id`, `service`, `team` and `detected` (when a person noticed) |
 | `evidence` | Path or glob of evidence events (JSON lines or CSV). See [policy.md](policy.md) |
 

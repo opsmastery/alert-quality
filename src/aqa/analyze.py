@@ -15,7 +15,7 @@ from .policy import EvidenceIndex, Policy
 from .store import Dataset
 from .timeutil import iso, minutes, parse_duration
 
-PAGING_SOURCES = ("pagerduty",)
+PAGING_SOURCES = ("pagerduty", "opsgenie", "grafana_oncall")
 
 
 @dataclass

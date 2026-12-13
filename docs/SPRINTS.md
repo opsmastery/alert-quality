@@ -29,4 +29,4 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 - [ ] AQA-204 Fires during maintenance and silent-for-90-days detectors
 - [ ] AQA-205 Read rule signals and cost from tvt's export file
 - [ ] AQA-206 Calibration: suggested policy edits from label disagreements
-- [ ] AQA-207 Alerts per incident in the team roll-up
+- [x] AQA-207 Alerts per incident in the team roll-up

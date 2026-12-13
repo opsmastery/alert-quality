@@ -19,7 +19,9 @@ Each firing (one interval of one label set) is matched to the page of the same r
 | `after_hours_pages` | Pages starting between `after_hours.start` and `.end` in `timezone` |
 | `incidents_first`, `incidents_late` | Incidents where this rule was the first alert, or fired later. An alert counts if it starts between `lead_time` before the incident and its end, and its service (and team) match when both sides have one |
 
-Team roll-ups: rules, pages, pages per shift, noise ratio (pages not actioned), after-hours pages and missed incidents (incidents with no alert). An incident without a team is assigned to the team whose alerts cover its service.
+Team roll-ups: rules, pages, pages per shift, noise ratio (pages not actioned), after-hours pages, incidents, missed incidents (incidents with no alert) and alerts per incident. An incident without a team is assigned to the team whose alerts cover its service.
+
+`alerts_per_incident` is the mean number of firings that matched each of the team's incidents, over the incidents that had at least one alert (missed incidents are counted separately). One incident that sets off twelve alerts is twelve interruptions for one problem: a high number points at duplicates to inhibit or rules to merge.
 
 ## Grade
 

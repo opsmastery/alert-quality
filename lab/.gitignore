@@ -1,2 +1,4 @@
 data/
 secrets/
+.docker-empty/
+_to_delete/

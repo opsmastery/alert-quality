@@ -1,5 +1,6 @@
 # aqa-lab. Run on the lab host from this folder.
-COMPOSE := podman compose
+# An empty DOCKER_CONFIG keeps compose from calling a credsStore helper the host may not have.
+COMPOSE := DOCKER_CONFIG="$(CURDIR)/.docker-empty" podman compose
 KEY := secrets/pd-routing-key
 
 .PHONY: up down status check logs
@@ -7,7 +8,7 @@ KEY := secrets/pd-routing-key
 # Alertmanager starts only once the PagerDuty routing key is in place, so missing-key
 # errors never show up as delivery failures in the data aqa reads.
 up: check
-	mkdir -p data/sd secrets
+	mkdir -p data/sd secrets .docker-empty
 	$(COMPOSE) up -d --build noisemaker prometheus
 	@if [ -s $(KEY) ]; then $(COMPOSE) up -d alertmanager; \
 	else echo "No $(KEY) yet: Alertmanager not started. See README.md, step 1."; fi

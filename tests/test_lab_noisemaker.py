@@ -87,7 +87,7 @@ def test_ground_truth_is_written_once_and_survives_a_restart(app, tmp_path):
     days = (date(2026, 12, 1) + timedelta(days=i) for i in range(30))
     d = next(d for d in days if any(e.kind == "checkout_incident" for e in app.day_schedule(d)))
     end_of_next_day = datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp() + 2 * app.DAY - 1
-    truth = app.GroundTruth(app.Schedule())
+    truth = app.GroundTruth(app.Schedule(), now=end_of_next_day - 3 * app.DAY)
     truth.tick(end_of_next_day)
     truth.tick(end_of_next_day)
     app.GroundTruth(app.Schedule()).tick(end_of_next_day)
@@ -112,3 +112,14 @@ def test_billing_target_disappears_during_an_outage(app, tmp_path):
     assert json.loads((tmp_path / "sd" / "billing.json").read_text())[0]["targets"] == [
         app.BILLING_TARGET
     ]
+
+
+def test_events_before_the_lab_started_are_not_ground_truth(app, tmp_path):
+    days = (date(2026, 12, 1) + timedelta(days=i) for i in range(30))
+    d = next(d for d in days if any(e.kind == "checkout_incident" for e in app.day_schedule(d)))
+    midnight_after = datetime(d.year, d.month, d.day, tzinfo=UTC).timestamp() + app.DAY
+    truth = app.GroundTruth(app.Schedule(), now=midnight_after)
+    truth.tick(midnight_after + 60)
+    assert not (tmp_path / "incidents.csv").exists()
+    assert not (tmp_path / "evidence.jsonl").exists()
+    assert (tmp_path / "lab-start").read_text().strip() == f"{midnight_after:.0f}"

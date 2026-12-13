@@ -30,6 +30,7 @@ SD_FILE = DATA / "sd" / "billing.json"
 ARCHIVE = DATA / "alertmanager-archive.jsonl"
 INCIDENTS = DATA / "incidents.csv"
 EVIDENCE = DATA / "evidence.jsonl"
+LAB_START = DATA / "lab-start"
 BILLING_TARGET = os.environ.get("AQA_LAB_BILLING_TARGET", "noisemaker:8001")
 
 DAY = 86400
@@ -270,9 +271,13 @@ class World:
 class GroundTruth:
     """Appends incidents and evidence once each event is over. Safe across restarts."""
 
-    def __init__(self, schedule: Schedule) -> None:
+    def __init__(self, schedule: Schedule, now: float | None = None) -> None:
         self.s = schedule
         self.done: set[str] = set()
+        # Ground truth starts with the lab: events that began before the first start had no metrics.
+        if not LAB_START.exists():
+            LAB_START.write_text(f"{time.time() if now is None else now:.0f}\n")
+        self.lab_start = float(LAB_START.read_text())
         if EVIDENCE.exists():
             for line in EVIDENCE.read_text().splitlines():
                 if line.strip():
@@ -306,7 +311,7 @@ class GroundTruth:
 
     def tick(self, now: float) -> None:
         for ev in self.s.around(now):
-            if ev.end > now:
+            if ev.end > now or ev.start < self.lab_start:
                 continue
             if ev.kind == "checkout_incident":
                 self._evidence(

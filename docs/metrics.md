@@ -45,3 +45,5 @@ The grade sits next to its confidence and the evidence behind it. A grade on low
 | Flapping | 2+ bursts of 3+ cycles within an hour | The backtested setting, with `keep_firing_for` swept |
 | Duplicate | Fires within 2 minutes of another rule more than 80% of the time (5+ firings) | An Alertmanager inhibition: the rule people act on more inhibits the other, `equal` on shared labels |
 | Threshold inside normal range | The current threshold is inside median plus 3×MAD of the metric (found by the backtest) | The backtested setting |
+| Fires during maintenance | 3+ firings and 20%+ of the rule's firings start inside an Alertmanager silence or a `maintenance` window from the evidence feed that matches the alert | None written. When two or more windows share a local start and end time, the finding includes a ready `time_intervals` entry to reference with `mute_time_intervals` |
+| Silent rule | A rule in the rule files with no firings over a window of 90+ days | None, ever: the owner confirms it still works. A rule that never fires may be the one you need at 3am |

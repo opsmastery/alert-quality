@@ -13,6 +13,7 @@ Teams mean different things by "someone acted on this page", so the definition i
 | `note_contains: [words]` | PagerDuty notes, or `kind: note` events | Action, when a team opts in |
 | `note_added` | any PagerDuty note | Weak action, off by default |
 | `silenced` | Alertmanager silences, or `kind: silenced` events | Negative |
+| `maintenance` | evidence feed: a planned change window (`time` to `end`) | Not a policy condition: read by the fires-during-maintenance detector |
 | `resolved_before_ack` | paging tool | Negative |
 | acknowledged only | paging tool | Not actioned |
 
@@ -29,6 +30,7 @@ One JSON object per line (or a CSV with the same columns):
 {"time": "2026-11-04T14:28:00Z", "kind": "incident_linked", "rule": "HighErrorRate", "ref": "INC-101"}
 {"time": "2026-11-05T09:00:00Z", "kind": "ticket_created", "service": "payments", "project": "PAY", "ref": "PAY-881"}
 {"time": "2026-11-10T00:00:00Z", "end": "2026-11-12T00:00:00Z", "kind": "silenced", "matchers": {"alertname": "CPUHigh"}}
+{"time": "2026-11-11T09:00:00Z", "end": "2026-11-11T09:40:00Z", "kind": "maintenance", "service": "orders", "ref": "orders nightly reindex"}
 ```
 
 `time` and `kind` are required, plus at least one of `rule`, `service` or `fingerprint` (or `matchers`). Unknown kinds are an error.

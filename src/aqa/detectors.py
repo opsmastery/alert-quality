@@ -10,10 +10,17 @@ import bisect
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from .analyze import Analysis
 from .config import Config
+from .models import Evidence
+from .policy import evidence_matches
+from .rules import RuleSet
 from .timeutil import parse_duration
+
+WINDOW_KINDS = ("silenced", "maintenance")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 EQUAL_LABEL_CANDIDATES = ("cluster", "namespace", "service", "job", "instance", "pod")
 
@@ -38,6 +45,8 @@ class Finding:
             "flapping": 3,
             "duplicate": 4,
             "threshold_in_normal_range": 5,
+            "fires_during_maintenance": 6,
+            "silent_rule": 7,
         }
         return (order.get(self.detector, 9), self.rule)
 
@@ -55,14 +64,17 @@ class Finding:
         }
 
 
-def run_detectors(analysis: Analysis, cfg: Config) -> list[Finding]:
+def run_detectors(analysis: Analysis, cfg: Config, rules: RuleSet | None = None) -> list[Finding]:
     det = cfg.get("detectors")
+    tz = ZoneInfo(cfg.get("timezone") or "UTC")
     findings: list[Finding] = []
     findings += delivery_failures(analysis)
     findings += never_actioned(analysis, det["never_actioned"])
     findings += self_resolving(analysis, det["self_resolving"])
     findings += flapping(analysis, det["flapping"])
     findings += duplicates(analysis, det["duplicate"])
+    findings += fires_during_maintenance(analysis, det["maintenance"], tz)
+    findings += silent_rules(analysis, rules, det["silent_rule"])
     findings.sort(key=Finding.sort_key)
     return findings
 
@@ -272,4 +284,124 @@ def duplicates(analysis: Analysis, conf: dict) -> list[Finding]:
                     },
                 )
             )
+    return out
+
+
+def _covers(window: Evidence, t) -> bool:
+    return window.time <= t <= (window.end or window.time)
+
+
+def _recurring(windows: list[Evidence], tz: ZoneInfo) -> dict | None:
+    """A time slot shared by two or more windows, as an Alertmanager ``time_intervals`` entry.
+
+    Windows with the same local start and end time form a slot; its weekdays are the days they
+    fell on. A slot seen on every day of the week has no ``weekdays`` (it applies daily).
+    """
+    slots: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for w in windows:
+        if w.end is None:
+            continue
+        start, end = w.time.astimezone(tz), w.end.astimezone(tz)
+        if start.date() != end.date():
+            continue  # a slot that crosses midnight isn't one time range
+        slots[(start.strftime("%H:%M"), end.strftime("%H:%M"))].append(start.weekday())
+    best = sorted(
+        ((len(d), k) for k, d in slots.items() if len(d) >= 2), key=lambda x: (-x[0], x[1])
+    )
+    if not best:
+        return None
+    _, (start_hm, end_hm) = best[0]
+    days = sorted(set(slots[(start_hm, end_hm)]))
+    out: dict = {"times": [{"start_time": start_hm, "end_time": end_hm}], "location": str(tz)}
+    if len(days) < 7:
+        out["weekdays"] = [WEEKDAYS[d] for d in days]
+    return out
+
+
+def fires_during_maintenance(analysis: Analysis, conf: dict, tz: ZoneInfo) -> list[Finding]:
+    """Rules that fire inside silences or declared change windows: noise during planned work."""
+    windows = [e for e in analysis.dataset.evidence if e.kind in WINDOW_KINDS]
+    if not windows:
+        return []
+    out = []
+    for rule, evs in sorted(analysis.events_by_rule().items()):
+        hits: dict[str, int] = defaultdict(int)
+        used: dict[int, Evidence] = {}
+        inside = 0
+        for e in evs:
+            matched = [w for w in windows if _covers(w, e.start) and evidence_matches(w, e)]
+            if not matched:
+                continue
+            inside += 1
+            for w in matched:
+                hits[w.kind] += 1
+                used[id(w)] = w
+        if inside < int(conf["min_firings"]) or inside / len(evs) < float(conf["min_share"]):
+            continue
+        slot = _recurring(sorted(used.values(), key=lambda w: (w.time, w.ref)), tz)
+        if slot:
+            days = ", ".join(d.title() for d in slot.get("weekdays", [])) or "every day"
+            t = slot["times"][0]
+            fix = (
+                f"The windows recur ({days} {t['start_time']} to {t['end_time']} {slot['location']}): "
+                "add a time interval and reference it from this rule's route with "
+                "`mute_time_intervals`."
+            )
+        else:
+            fix = (
+                "Silence the rule ahead of planned work, or inhibit it while a maintenance alert "
+                "fires. Firings inside a planned window are not incidents."
+            )
+        stats = analysis.rules.get(rule)
+        out.append(
+            Finding(
+                detector="fires_during_maintenance",
+                rule=rule,
+                instances=stats.instances if stats else 0,
+                summary=(
+                    f"{inside} of {len(evs)} firings started inside a silence or change window "
+                    f"({len(used)} window(s))."
+                ),
+                fix=fix,
+                confidence=stats.confidence if stats else "unknown",
+                evidence={
+                    "firings_inside": inside,
+                    "firings": len(evs),
+                    "by_kind": dict(sorted(hits.items())),
+                    "windows": len(used),
+                    "time_interval": slot,
+                },
+            )
+        )
+    return out
+
+
+def silent_rules(analysis: Analysis, rules: RuleSet | None, conf: dict) -> list[Finding]:
+    """Rules with no firings over a long window. Flagged to confirm, never proposed for removal."""
+    min_days = float(conf["min_days"])
+    if rules is None or analysis.dataset.days < min_days:
+        return []
+    out = []
+    for name, rule in sorted(rules.by_name.items()):
+        if name in analysis.rules:
+            continue
+        out.append(
+            Finding(
+                detector="silent_rule",
+                rule=name,
+                instances=0,
+                summary=f"No firings in {analysis.dataset.days:.0f} days.",
+                fix=(
+                    "Ask the owner to confirm it still works: the expression returns data, its "
+                    "metrics still exist, and its labels route somewhere. Don't remove it on this "
+                    "evidence: it may be the alert you need at 3am."
+                ),
+                confidence="high",
+                evidence={
+                    "days": round(analysis.dataset.days, 1),
+                    "severity": rule.labels.get("severity", ""),
+                    "file": rule.file.name,
+                },
+            )
+        )
     return out

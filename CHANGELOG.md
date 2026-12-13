@@ -17,3 +17,4 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Proposals: rule edits that keep comments, validation with `promtool` when available, PR description, Alertmanager inhibitions, and `--apply` to a new branch with a draft PR.
 - `aqa demo` on synthetic lab cases.
 - Alerts per incident in the team roll-up, and the number of alerts per incident in the coverage table (AQA-207).
+- Fires-during-maintenance detector over silences and a new `maintenance` evidence kind, with a suggested `time_intervals` entry for recurring windows; silent-rule detector for 90+ day windows, never proposing removal (AQA-204).

@@ -87,6 +87,7 @@ EVIDENCE_KINDS = (
     "ticket_created",
     "note",
     "silenced",
+    "maintenance",  # a planned change window: time to end, matched by rule, service or matchers
 )
 STRONG_EVIDENCE_KINDS = (
     "incident_linked",

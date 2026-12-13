@@ -123,3 +123,16 @@ def test_events_before_the_lab_started_are_not_ground_truth(app, tmp_path):
     assert not (tmp_path / "incidents.csv").exists()
     assert not (tmp_path / "evidence.jsonl").exists()
     assert (tmp_path / "lab-start").read_text().strip() == f"{midnight_after:.0f}"
+
+
+def test_nightly_reindex_is_a_maintenance_window_with_lag_inside(app, tmp_path):
+    d = date(2026, 12, 14)
+    events = app.day_schedule(d)
+    window = next(e for e in events if e.kind == "orders_reindex")
+    spikes = [e for e in events if e.id.startswith(f"{d:%Y%m%d}-orders-reindex-lag")]
+    assert len(spikes) == 2 and all(window.start <= s.start and s.end <= window.end for s in spikes)
+    truth = app.GroundTruth(app.Schedule(), now=window.start - 60)
+    truth.tick(window.end + 60)
+    rows = [json.loads(x) for x in (tmp_path / "evidence.jsonl").read_text().splitlines()]
+    (m,) = [r for r in rows if r["kind"] == "maintenance"]
+    assert m["service"] == "orders" and m["end"] == app._iso(window.end)

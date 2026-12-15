@@ -38,6 +38,8 @@ DEFAULTS: dict[str, Any] = {
         "flapping": {"cycles": 3, "within": "1h", "min_episodes": 2},
         "duplicate": {"within": "2m", "min_share": 0.8, "min_firings": 5},
         "page_match": {"within": "5m"},
+        "maintenance": {"min_firings": 3, "min_share": 0.2},
+        "silent_rule": {"min_days": 90},
     },
     "backtest": {
         "lead_time": "15m",

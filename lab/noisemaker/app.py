@@ -111,6 +111,18 @@ def day_schedule(d: date) -> list[Event]:
         s, e = window(20, 45)
         events.append(Event(f"LAB-{tag}-search", "search_incident", s, e))
 
+    # Orders: a nightly reindex, a declared change window 09:00 to 09:40 UTC. It pushes the lag
+    # past the threshold twice, so the orders rule fires inside maintenance every night.
+    # Fixed times and no random draws, so adding it left the rest of the schedule unchanged.
+    events.append(
+        Event(f"{tag}-orders-reindex", "orders_reindex", t0 + 9 * 3600, t0 + 9 * 3600 + 2400)
+    )
+    for i, minute in enumerate((5, 20)):
+        s = t0 + 9 * 3600 + minute * 60
+        events.append(
+            Event(f"{tag}-orders-reindex-lag-{i}", "orders_spike", s, s + 300, {"lag": 7000})
+        )
+
     return sorted(events, key=lambda ev: (ev.start, ev.id))
 
 
@@ -351,6 +363,15 @@ class GroundTruth:
                     "runbook_executed",
                     rule="KubePodCrashLooping",
                     ref="runbook/restart-backoff",
+                )
+            elif ev.kind == "orders_reindex":
+                self._evidence(
+                    ev.id,
+                    ev.start,
+                    "maintenance",
+                    service="orders",
+                    ref="orders nightly reindex",
+                    end=_iso(ev.end),
                 )
             elif ev.kind == "disk_bad" and ev.params.get("ticket"):
                 self._evidence(

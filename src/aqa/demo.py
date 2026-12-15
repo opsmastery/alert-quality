@@ -279,6 +279,11 @@ def build_metrics() -> dict[str, list[Series]]:
         a = rng.randrange(N - 10)
         for i in range(a, a + rng.randint(3, 5)):
             lag[i] = 7000 + rng.random() * 2000
+    # Nightly reindex, a declared change window 09:00 to 09:40 UTC: one 5-minute lag burst.
+    for day in range(N // 1440):
+        start = day * 1440 + 9 * 60 + 10
+        for i in range(start, start + 5):
+            lag[i] = 7000.0
     inc_orders = _incident_mask("orders")
     for i in range(N):
         if inc_orders[i]:
@@ -484,6 +489,19 @@ def run_demo(out_dir: Path) -> dict:
             "source": "demo-alertmanager",
         }
     )
+    # The orders team declares its nightly reindex as a change window.
+    for day in range(N // 1440):
+        start = WINDOW_START + timedelta(days=day, hours=9)
+        evidence.append(
+            {
+                "time": iso(start),
+                "end": iso(start + timedelta(minutes=40)),
+                "kind": "maintenance",
+                "service": "orders",
+                "ref": f"orders-reindex-{day + 1:02d}",
+                "source": "demo-change-calendar",
+            }
+        )
     evidence.sort(key=lambda e: (e["time"], e["kind"], e["ref"]))
     with (inputs / "evidence.jsonl").open("w") as fh:
         for e in evidence:

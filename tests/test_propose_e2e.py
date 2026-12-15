@@ -251,6 +251,7 @@ def test_demo_end_to_end_is_deterministic(tmp_path):
     assert s["findings"] == {
         "delivery_failure": 1,
         "duplicate": 1,
+        "fires_during_maintenance": 1,
         "flapping": 2,
         "never_actioned": 4,
         "self_resolving": 2,

@@ -25,7 +25,7 @@ def run(
     step_s: float = 60.0,
 ) -> dict:
     analysis = analyze(ds, cfg)
-    findings = run_detectors(analysis, cfg)
+    findings = run_detectors(analysis, cfg, rules)
     backtests = _backtests(analysis, findings, cfg, rules, source, step_s)
     return build_report(analysis, findings, backtests, cfg, rules, source, labels)
 
@@ -162,6 +162,12 @@ def build_report(
         )
     if source is None:
         notes.append("No Prometheus source: rule changes are not backtested.")
+    silent_days = float(cfg.get("detectors", "silent_rule", "min_days"))
+    if rules is not None and ds.days < silent_days:
+        notes.append(
+            f"Silent rules not checked: the window is {ds.days:.0f} days and the detector needs "
+            f"{silent_days:.0f}."
+        )
     if ds.delivery_failures is None:
         notes.append("Alertmanager delivery failures not checked (needs a Prometheus source).")
 

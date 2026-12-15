@@ -25,7 +25,7 @@ rules:
   KubePodRestartsHigh:
     findings: [duplicate]
   OrdersQueueBacklog:
-    findings: [self_resolving]
+    findings: [self_resolving, fires_during_maintenance]
     never_demoted: true
     note: it catches the real orders backlogs, so it is tuned, not demoted
   BillingHeartbeatMissing:

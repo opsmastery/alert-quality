@@ -47,6 +47,8 @@ All sources are read-only. Configure the ones you have.
 | `detectors.flapping.cycles`, `.within`, `.min_episodes` | `3`, `1h`, `2` |
 | `detectors.duplicate.within`, `.min_share`, `.min_firings` | `2m`, `0.8`, `5` |
 | `detectors.page_match.within` | `5m` (how far a page may be from its firing) |
+| `detectors.maintenance.min_firings`, `.min_share` | `3`, `0.2` |
+| `detectors.silent_rule.min_days` | `90`: shorter windows skip the detector and say so in the report |
 
 ## Backtest
 

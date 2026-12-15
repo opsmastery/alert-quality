@@ -13,6 +13,8 @@ DETECTOR_TITLES = {
     "flapping": "Flapping",
     "duplicate": "Duplicate",
     "threshold_in_normal_range": "Threshold inside normal range",
+    "fires_during_maintenance": "Fires during maintenance",
+    "silent_rule": "Silent rule",
 }
 
 CSS = """

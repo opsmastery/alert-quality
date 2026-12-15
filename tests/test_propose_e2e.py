@@ -1,10 +1,11 @@
 import json
 import shutil
 import subprocess
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from conftest import make_config
+from conftest import T0, make_config
 
 from aqa.cli import main
 from aqa.demo import run_demo
@@ -337,3 +338,70 @@ def test_cli_reports_bad_config(tmp_path, capsys):
     bad.write_text("sources:\n  splunk: {}\n")
     assert main(["check", "-c", str(bad)]) == 1
     assert "unknown source" in capsys.readouterr().err
+
+
+def test_ambiguous_alert_names_are_never_edited(tmp_path):
+    # The same alert name at two severities: a common pattern. aqa pools their firings, so it
+    # can't know which definition a finding is about.
+    p = tmp_path / "disk.yaml"
+    p.write_text(
+        "groups:\n"
+        "  - name: disk\n"
+        "    rules:\n"
+        "      - alert: DiskFull\n"
+        "        expr: disk_used_ratio > 0.8\n"
+        "        labels:\n"
+        "          severity: ticket\n"
+        "      - alert: DiskFull\n"
+        "        expr: disk_used_ratio > 0.95\n"
+        "        labels:\n"
+        "          severity: page\n"
+    )
+    rules = load_rules([p])
+    report = _report(
+        [
+            {
+                "detector": "never_actioned",
+                "rule": "DiskFull",
+                "summary": "x",
+                "change": {"kind": "demote"},
+            },
+            {
+                "detector": "self_resolving",
+                "rule": "DiskFull",
+                "summary": "y",
+                "backtest": _bt(),
+                "change": {"kind": "tune", "threshold": 0.9},
+            },
+        ]
+    )
+    prop = build_proposal(report, rules, make_config())
+    assert prop.files == {} and prop.changes == []
+    assert len(prop.skipped) == 1 and "defined more than once" in prop.skipped[0]
+
+
+def test_ambiguous_alert_names_are_not_backtested(tmp_path):
+    from aqa.detectors import Finding
+    from aqa.pipeline import _backtests
+
+    p = tmp_path / "disk.yaml"
+    p.write_text(
+        "groups:\n  - name: d\n    rules:\n"
+        "      - alert: DiskFull\n        expr: disk_used_ratio > 0.8\n"
+        "      - alert: DiskFull\n        expr: disk_used_ratio > 0.95\n"
+    )
+    rules = load_rules([p])
+
+    class NoQueries:
+        def query_range(self, *a):
+            raise AssertionError("an ambiguous rule must not be queried")
+
+    class A:
+        rules = {}
+
+        class dataset:
+            window_start, window_end, incidents = T0, T0 + timedelta(days=7), []
+
+    f = Finding("self_resolving", "DiskFull", 2, "s", "Raise for.", "low", change={"kind": "tune"})
+    assert _backtests(A(), [f], make_config(), rules, NoQueries(), 60.0) == {}
+    assert f.change is None and "defined more than once" in f.fix

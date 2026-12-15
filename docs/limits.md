@@ -13,4 +13,5 @@ Listed so nobody has to find them the hard way.
 - **PagerDuty classic pagination stops at 10,000 results.** aqa fails instead of truncating: narrow the window or set `service_ids`.
 - **Opsgenie, Grafana OnCall and incident.io are tested against documented samples only.** See [sources.md](sources.md).
 - **Not yet:** GitLab merge requests are opened with `glab` but only GitHub is tested end to end; 2026 detectors (renamed signal, unroutable alert, uncovered service); reading rule signals and cost from tvt's export file.
+- **An alert name defined more than once is analyzed as one rule.** Firings, pages and grades pool every definition (for example `DiskFull` at a ticket and a page threshold), because history carries only the name. aqa reports the duplicate, but runs no backtest and proposes no edit for it: give each definition its own name to get those.
 - **Maintenance windows come from silences and the evidence feed.** aqa doesn't read Alertmanager's `mute_time_intervals` or `time_intervals`, so firings already muted by them still count as firings inside no window. Declare change windows as `maintenance` evidence.

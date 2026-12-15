@@ -204,7 +204,7 @@ def test_evidence_validation(tmp_path):
     with pytest.raises(SourceError, match="unknown kind"):
         read_evidence([p])
     p.write_text(json.dumps({"time": iso(at(1)), "kind": "ticket_created"}) + "\n")
-    with pytest.raises(SourceError, match="rule, service or fingerprint"):
+    with pytest.raises(SourceError, match="rule, service, fingerprint or matchers"):
         read_evidence([p])
     p.write_text(
         json.dumps({"time": iso(at(1)), "kind": "ticket_created", "service": "a", "project": "PAY"})

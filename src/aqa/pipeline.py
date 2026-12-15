@@ -7,6 +7,7 @@ from dataclasses import asdict
 from . import __version__
 from .analyze import Analysis, analyze, calibrate, label_sample
 from .backtest import Backtester, BacktestResult, RangeSource
+from .calibrate import suggest_policy_edits
 from .config import Config
 from .detectors import Finding, run_detectors
 from .draft import draft_missed
@@ -244,5 +245,11 @@ def build_report(
             }
             for e in sample
         ],
-        "calibration": calibrate(analysis, labels) if labels else None,
+        "calibration": _calibration(analysis, cfg, labels) if labels else None,
     }
+
+
+def _calibration(analysis: Analysis, cfg: Config, labels: dict[str, str]) -> dict:
+    cal = calibrate(analysis, labels)
+    cal["suggestions"] = suggest_policy_edits(analysis, cfg, labels)
+    return cal

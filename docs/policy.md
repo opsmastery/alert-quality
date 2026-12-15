@@ -81,3 +81,25 @@ PD00044,ticket
 ```
 
 `aqa report --labels labels.csv` reports agreement per team and lists every disagreement with the policy's reasons, so you can see which condition to change. Labels only inform edits to the policy file; nothing is trained.
+
+### Suggested edits
+
+The report also suggests policy edits where the labels and the policy disagree. Each one names the labelled pages it fixes and the agreeing labels it would change, and is only made when it fixes more than it changes:
+
+| Disagreement | What aqa looks for | Suggestion |
+| --- | --- | --- |
+| Labelled useful, policy says not actioned | Evidence for an action condition that came after the window (up to `calibration.max_within`) | Extend that condition's `within` to cover it, rounded up (for example 24h to 48h) |
+| Labelled useful, policy says not actioned | Evidence of a kind the team's policy doesn't use | Add the condition with a `within` that covers it |
+| Labelled noise or ticket, policy says actioned | The only reason was a condition whose evidence came later than on every page labelled useful | Shorten that condition's `within` below the late evidence |
+| Labelled noise or ticket, policy says actioned | The only reason was a condition no page labelled useful relied on | Remove it for that team |
+
+Suggestions need `calibration.min_support` pages (default 2) and cover the timed conditions: `incident_linked`, `change_on_service`, `runbook_executed` and `ticket_created`. Each comes with the YAML to paste into the team's section, for example:
+
+```yaml
+teams:
+  payments:
+    actioned_if_any:
+      - ticket_created: {within: 48h}
+```
+
+A team list adds to the default and replaces conditions of the same name, so it can't remove a default condition. For that case the suggestion says so, and you can set a very short `within` for the team instead.

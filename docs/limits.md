@@ -6,6 +6,7 @@ Listed so nobody has to find them the hard way.
 - **One threshold per rule is swept.** On compound rules the first threshold leaf is swept; the others keep their values.
 - **Simulation accuracy is one evaluation interval.** Range queries at the step approximate rule evaluation; series that appear and disappear between steps can differ slightly. Compare `observed_firings` with `simulated_current_alerts`.
 - **Recording rules are queried as they are now.** If a recording rule a rule depends on changed during the window, the backtest replays today's data, not what the rule saw.
+- **Calibration suggests timed conditions only.** It extends, adds, shortens or removes `incident_linked`, `change_on_service`, `runbook_executed` and `ticket_created`. It doesn't suggest `note_contains` words.
 - **Drafted rules are fitted and checked on the same window.** See [missed-incidents.md](missed-incidents.md).
 - **Incident coverage needs incident records.** Without them there is no coverage, no missed incidents, and backtests use the noise budget. "First alert after a human noticed" needs the CSV's `detected` column.
 - **Pages are matched to rules by title.** PagerDuty incidents are matched to rules with `pagerduty.rule_pattern` (Alertmanager's default title format). Custom titles need a custom pattern.

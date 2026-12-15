@@ -36,5 +36,5 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 - [x] AQA-208 Parse timestamps with any number of fraction digits on Python 3.10
 - [x] AQA-209 Backtest: never recommend a noisier setting to catch incidents by chance
 - [x] AQA-210 Silences: evaluate regex and negative matchers instead of dropping them
-- [ ] AQA-211 Duplicates: no inhibition without shared labels to scope it
+- [x] AQA-211 Duplicates: no inhibition without shared labels to scope it
 - [ ] AQA-212 Duplicate alert names: no backtest or proposal for an ambiguous name

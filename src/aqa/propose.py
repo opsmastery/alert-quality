@@ -109,12 +109,18 @@ def build_proposal(
             drafted.append(f)
             continue
         if kind == "inhibit":
+            if not change.get("equal"):
+                # Reports from before AQA-211 may carry an unscoped inhibition: never write one.
+                skipped.append(
+                    f"{change['target']}: inhibition by {change['source']} has no shared labels "
+                    "for `equal`; it would mute the alert everywhere"
+                )
+                continue
             entry = {
                 "source_matchers": [f'alertname="{change["source"]}"'],
                 "target_matchers": [f'alertname="{change["target"]}"'],
             }
-            if change.get("equal"):
-                entry["equal"] = list(change["equal"])
+            entry["equal"] = list(change["equal"])
             if entry not in inhibit:
                 inhibit.append(entry)
             continue

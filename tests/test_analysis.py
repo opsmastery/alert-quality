@@ -273,3 +273,19 @@ def test_alerts_per_incident_in_the_team_rollup():
     assert teams["t"].incidents == 3 and teams["t"].missed_incidents == 1
     assert teams["t"].alerts_per_incident == 2.0  # (3 + 1) / 2 alerted incidents
     assert teams["db"].incidents == 1 and teams["db"].alerts_per_incident is None
+
+
+def test_duplicate_without_shared_labels_proposes_no_inhibition():
+    # An inhibition without `equal` would mute B everywhere whenever A fires anywhere.
+    firings = []
+    for i in range(10):
+        start = at(i * 300)
+        a = Firing("A", f"a{i}", {"alertname": "A", "region": "eu"}, start, start, "am")
+        b = Firing("B", f"b{i}", {"alertname": "B", "zone": "z1"}, start, start, "am")
+        a.end = b.end = start + timedelta(minutes=10)
+        firings += [a, b]
+    ds = Dataset(T0, T0 + timedelta(days=30), ["alertmanager_archive"], firings=firings)
+    cfg = make_config()
+    (dup,) = [f for f in run_detectors(analyze(ds, cfg), cfg) if f.detector == "duplicate"]
+    assert dup.change is None
+    assert "add a shared label" in dup.fix

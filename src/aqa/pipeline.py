@@ -72,9 +72,12 @@ def _backtests(
         step_s=step_s,
     )
     observed = {r: s.firings for r, s in analysis.rules.items()}
+    # A name defined more than once pools the firings of every definition, and aqa can't tell
+    # which one fired: a backtest of the first definition would score it on all of them.
+    ambiguous = set(rules.duplicates)
     for name in sorted(tune_rules):
         rule = rules.get(name)
-        if rule is None:
+        if rule is None or name in ambiguous:
             continue
         results[name] = engine.run(rule, observed.get(name, 0), sweep_kff=tune_rules[name])
 
@@ -85,7 +88,13 @@ def _backtests(
         bt = results.get(f.rule)
         if bt is None:
             f.change = None
-            f.fix += " Not backtested: the rule is not in the configured rule files."
+            if f.rule in ambiguous:
+                f.fix += (
+                    " Not backtested: this alert name is defined more than once, so its firings "
+                    "can't be told apart. Give each definition its own name."
+                )
+            else:
+                f.fix += " Not backtested: the rule is not in the configured rule files."
             continue
         f.backtest = _summary(bt)
         f.change = _tune_change(bt)

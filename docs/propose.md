@@ -15,6 +15,7 @@ Your rule files are not touched.
 
 - **Demote** (never actioned): sets `propose.demote_label` to `propose.demote_to` (`severity: ticket`). Routing on that label is yours.
 - **Tune** (self-resolving, flapping, threshold inside normal range): the backtested threshold, `for` and `keep_firing_for`. A threshold is changed by replacing the number literal in the expression; nothing else in the expression moves.
+- **Ambiguous names**: an alert name defined more than once in the rule files is never edited. It is listed under "Not proposed".
 - **Inhibit** (duplicate): written as an Alertmanager snippet, not applied to any config. Only scoped inhibitions are written: one without `equal` labels is listed under "Not proposed" instead.
 - **New rule** (missed incident): drafted rules go into a new file, `aqa-drafted-rules.yml`, in the folder of your first rule file. Existing files are never touched for a draft, and the proposal stops if that file already exists. See [missed-incidents.md](missed-incidents.md).
 - **Delete**: never written. On high confidence the PR text says deletion is an option for the team.

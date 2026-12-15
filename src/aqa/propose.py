@@ -95,6 +95,7 @@ def build_proposal(
     demote_to = cfg.get("propose", "demote_to")
 
     drafted: list[dict] = []
+    ambiguous = set(rules.duplicates)
     for f in report["findings"]:
         change = f.get("change")
         if not change:
@@ -123,6 +124,14 @@ def build_proposal(
             entry["equal"] = list(change["equal"])
             if entry not in inhibit:
                 inhibit.append(entry)
+            continue
+        if f["rule"] in ambiguous:
+            msg = (
+                f"{f['rule']}: defined more than once in the rule files; aqa can't tell which "
+                "definition fired, so it edits none"
+            )
+            if msg not in skipped:
+                skipped.append(msg)
             continue
         rule = rules.get(f["rule"])
         if rule is None:

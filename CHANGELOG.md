@@ -27,3 +27,4 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 - Timestamps with 1, 2, 4 or 5 fraction digits (Go drops trailing zeros) failed to parse on Python 3.10 and stopped the ingest (AQA-208).
 - A backtest could recommend a much noisier setting because its alerts overlapped incidents by chance (a rule that never fired was tuned to 895 alerts a week). Settings that add unrelated alerts are now eligible only inside the noise budget (AQA-209).
+- Silences with regex or negative matchers had those matchers dropped, which widened them: `alertname=~"Disk.*", cluster="prod"` matched every prod alert, counting pages as silenced and flagging unrelated rules as firing during maintenance. Every matcher is now evaluated as Alertmanager does (AQA-210).

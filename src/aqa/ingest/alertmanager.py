@@ -72,6 +72,23 @@ def read_webhook_archive(
     return out
 
 
+def _matchers(items: list[dict]) -> dict:
+    """Every matcher of a silence. Equal matchers stay plain values; regex and negative ones
+    keep their operator. Dropping them would widen the silence to alerts it never covered."""
+    out: dict = {}
+    for m in items:
+        name, value = str(m.get("name", "")), str(m.get("value", ""))
+        regex, equal = bool(m.get("isRegex", False)), m.get("isEqual", True) is not False
+        op = ("=~" if equal else "!~") if regex else ("=" if equal else "!=")
+        spec = value if op == "=" else {"op": op, "value": value}
+        if name not in out:
+            out[name] = spec
+        else:
+            prev = out[name]
+            out[name] = (prev if isinstance(prev, list) else [prev]) + [spec]
+    return out
+
+
 def ingest_silences(
     conf: dict, window_start: datetime, window_end: datetime, transport: Transport | None = None
 ) -> list[Evidence]:
@@ -89,19 +106,16 @@ def ingest_silences(
         end = parse_time(silence.get("endsAt"))
         if start is None or start > window_end or (end and end < window_start):
             continue
-        matchers = {
-            m["name"]: m["value"]
-            for m in silence.get("matchers", [])
-            if m.get("isEqual", True) and not m.get("isRegex", False)
-        }
+        matchers = _matchers(silence.get("matchers", []))
+        equal = {k: v for k, v in matchers.items() if isinstance(v, str)}
         out.append(
             Evidence(
                 time=start,
                 end=end,
                 kind="silenced",
-                rule=matchers.get("alertname", ""),
-                service=service_of(matchers),
-                team=matchers.get("team", ""),
+                rule=equal.get("alertname", ""),
+                service=service_of(equal),
+                team=equal.get("team", ""),
                 ref=silence.get("id", ""),
                 text=silence.get("comment", ""),
                 matchers=matchers,

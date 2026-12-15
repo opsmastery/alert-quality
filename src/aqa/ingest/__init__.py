@@ -14,7 +14,10 @@ from ..store import Store
 from ..timeutil import UTC, iso, parse_duration, parse_time
 from .alertmanager import ingest_silences, read_webhook_archive
 from .files import read_evidence, read_incidents_csv
+from .grafana_oncall import GrafanaOnCallClient, ingest_grafana_oncall
 from .http import SourceError
+from .incident_io import IncidentIoClient, ingest_incident_io
+from .opsgenie import OpsgenieClient, ingest_opsgenie
 from .pagerduty import PagerDutyClient, ingest_pagerduty
 from .prometheus import PrometheusClient, ingest_alerts, ingest_delivery_failures
 
@@ -59,6 +62,9 @@ def run_ingest(
     prometheus: PrometheusClient | None = None,
     pagerduty: PagerDutyClient | None = None,
     alertmanager_transport=None,
+    opsgenie: OpsgenieClient | None = None,
+    grafana_oncall: GrafanaOnCallClient | None = None,
+    incident_io: IncidentIoClient | None = None,
 ) -> IngestSummary:
     sources_conf = cfg.get("sources") or {}
     summary = IngestSummary(window_start, window_end)
@@ -100,6 +106,23 @@ def run_ingest(
         store.add_pages(pages)
         summary.sources.append("pagerduty")
         summary.counts["pages"] = len(pages)
+    if sources_conf.get("opsgenie") is not None or opsgenie is not None:
+        pages = ingest_opsgenie(
+            sources_conf.get("opsgenie") or {}, window_start, window_end, client=opsgenie
+        )
+        store.add_pages(pages)
+        summary.sources.append("opsgenie")
+        summary.counts["pages"] = summary.counts.get("pages", 0) + len(pages)
+    if sources_conf.get("grafana_oncall") is not None or grafana_oncall is not None:
+        pages = ingest_grafana_oncall(
+            sources_conf.get("grafana_oncall") or {},
+            window_start,
+            window_end,
+            client=grafana_oncall,
+        )
+        store.add_pages(pages)
+        summary.sources.append("grafana_oncall")
+        summary.counts["pages"] = summary.counts.get("pages", 0) + len(pages)
 
     evidence = []
     if sources_conf.get("alertmanager"):
@@ -127,6 +150,13 @@ def run_ingest(
         store.add_incidents(incidents)
         summary.sources.append("incidents_csv")
         summary.counts["incidents"] = len(incidents)
+    if sources_conf.get("incident_io") is not None or incident_io is not None:
+        incidents = ingest_incident_io(
+            sources_conf.get("incident_io") or {}, window_start, window_end, client=incident_io
+        )
+        store.add_incidents(incidents)
+        summary.sources.append("incident_io")
+        summary.counts["incidents"] = summary.counts.get("incidents", 0) + len(incidents)
 
     if not summary.sources:
         raise ConfigError("no sources configured: set at least one under `sources:` in aqa.yaml")

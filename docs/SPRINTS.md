@@ -25,7 +25,7 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 
 - [x] AQA-201 Missed-incident detector that drafts a rule from the incident's leading signal (SLO burn rate preferred)
 - [x] AQA-202 Wrong-severity and cause-based paging detectors
-- [ ] AQA-203 Opsgenie, Grafana OnCall and incident.io sources
+- [x] AQA-203 Opsgenie, Grafana OnCall and incident.io sources
 - [x] AQA-204 Fires during maintenance and silent-for-90-days detectors
 - [ ] AQA-205 Read rule signals and cost from tvt's export file
 - [x] AQA-206 Calibration: suggested policy edits from label disagreements

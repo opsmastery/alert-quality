@@ -26,3 +26,4 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ### Fixed
 
 - Timestamps with 1, 2, 4 or 5 fraction digits (Go drops trailing zeros) failed to parse on Python 3.10 and stopped the ingest (AQA-208).
+- A backtest could recommend a much noisier setting because its alerts overlapped incidents by chance (a rule that never fired was tuned to 895 alerts a week). Settings that add unrelated alerts are now eligible only inside the noise budget (AQA-209).

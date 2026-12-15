@@ -24,6 +24,7 @@ An alert catches an incident when it **starts** between `lead_time` (15 minutes)
 ## Choosing
 
 - Only settings that catch every incident the current setting caught are eligible.
+- A setting may send more unrelated alerts than the current one only while it stays inside the noise budget. Catching more incidents never buys more noise: a threshold inside the normal range fires so often that some of its alerts overlap incidents by chance, most of all incidents with no service, which count for every rule.
 - **Incidents mode** (relevant incidents exist): most incidents caught, then fewest unrelated alerts, then fastest detection, then closest to the current setting.
 - **Noise-budget mode** (no incidents): if the current setting is within the budget (2 alerts per week), keep it. Otherwise pick the most sensitive setting within the budget, among settings that are **no more sensitive** than the current one (same or higher threshold for `>`, same or longer `for`) and that still fire at least once. Without incident evidence aqa never makes a rule more sensitive, and never "tunes" a rule into silence.
 

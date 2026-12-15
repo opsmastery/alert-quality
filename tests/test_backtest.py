@@ -155,3 +155,21 @@ def test_noise_budget_never_makes_a_rule_more_sensitive():
     )
     rec = bt.recommended.setting
     assert rec.threshold >= 5 and rec.for_s >= 300
+
+
+def test_incidents_mode_never_buys_catches_with_noise():
+    # A rule far above its noise never fires. Incidents without a service are relevant to every
+    # rule, so a threshold inside the noise would "catch" them by chance with hundreds of
+    # alerts a week. That must not be recommended.
+    import random
+
+    rng = random.Random(1)
+    n = 60 * 24 * 14
+    vals = [10 + rng.gauss(0, 1) for _ in range(n)]
+    src = ListSource({"cpu_usage": [series({"job": "api"}, vals)]})
+    end = T0 + timedelta(minutes=n - 1)
+    incs = [Incident(f"I{d}", "x", at(d * 1440 + 180), None) for d in range(1, 14, 2)]
+    bt = Backtester(src, make_config(), T0, end, incs).run(rule("cpu_usage > 20", for_s=300), 0)
+    rec = bt.recommended
+    assert rec.unrelated <= bt.current.unrelated or rec.alerts_per_week <= 2
+    assert rec.alerts_per_week <= 2

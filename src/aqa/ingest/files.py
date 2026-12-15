@@ -80,11 +80,13 @@ def read_evidence(paths: list[Path]) -> list[Evidence]:
             time = parse_time(row.get("time"))
             if time is None:
                 raise SourceError(f"{path}:{n}: missing time")
-            if not (row.get("rule") or row.get("service") or row.get("fingerprint")):
-                raise SourceError(f"{path}:{n}: needs a rule, service or fingerprint to match")
             matchers = row.get("matchers") or {}
             if isinstance(matchers, str):
                 matchers = json.loads(matchers) if matchers else {}
+            if not (row.get("rule") or row.get("service") or row.get("fingerprint") or matchers):
+                raise SourceError(
+                    f"{path}:{n}: needs a rule, service, fingerprint or matchers to match"
+                )
             out.append(
                 Evidence(
                     time=time,

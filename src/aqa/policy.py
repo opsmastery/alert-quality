@@ -6,6 +6,7 @@ One generic evaluator reads the evidence and applies each team's policy. See doc
 from __future__ import annotations
 
 import bisect
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -159,11 +160,37 @@ class EvidenceIndex:
         return bool(self.by_kind)
 
 
+def label_matches(labels: dict[str, str], name: str, spec) -> bool:
+    """One Alertmanager matcher against a label set. A missing label matches as "".
+
+    ``spec`` is a plain value (equal), ``{"op": "=" | "!=" | "=~" | "!~", "value": ...}``, or a
+    list of those when one label has several matchers. Regexes are anchored, as in Alertmanager.
+    A regex Python can't compile matches nothing, so the silence never widens.
+    """
+    if isinstance(spec, list):
+        return all(label_matches(labels, name, s) for s in spec)
+    value = labels.get(name, "")
+    if not isinstance(spec, dict):
+        return value == str(spec)
+    op, target = spec.get("op", "="), str(spec.get("value", ""))
+    if op == "=":
+        return value == target
+    if op == "!=":
+        return value != target
+    if op in ("=~", "!~"):
+        try:
+            hit = re.fullmatch(target, value) is not None
+        except re.error:
+            return False
+        return hit if op == "=~" else not hit
+    return False
+
+
 def evidence_matches(ev: Evidence, event) -> bool:
     if ev.fingerprint:
         return ev.fingerprint == event.fingerprint
     if ev.matchers:
-        return all(event.labels.get(k) == v for k, v in ev.matchers.items())
+        return all(label_matches(event.labels, k, spec) for k, spec in ev.matchers.items())
     if ev.rule:
         if ev.rule != event.rule:
             return False

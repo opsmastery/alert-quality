@@ -33,6 +33,8 @@ One JSON object per line (or a CSV with the same columns):
 {"time": "2026-11-11T09:00:00Z", "end": "2026-11-11T09:40:00Z", "kind": "maintenance", "service": "orders", "ref": "orders nightly reindex"}
 ```
 
+A matcher value is either a plain string (equal) or `{"op": "!=" | "=~" | "!~", "value": "..."}`, the same operators as an Alertmanager silence. Regexes are anchored, and a missing label matches as an empty string. Silences read from Alertmanager keep every matcher, so a silence covers exactly the alerts Alertmanager would mute. A regex Python can't compile matches nothing.
+
 `time` and `kind` are required, plus at least one of `rule`, `service` or `fingerprint` (or `matchers`). Unknown kinds are an error.
 
 ## Teams and rules

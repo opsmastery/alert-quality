@@ -234,7 +234,41 @@ def test_silences_read_only(monkeypatch):
         ]
     )
     (s,) = ingest_silences({"url": "http://am:9093"}, T0, at(100), transport=transport)
-    assert s.kind == "silenced" and s.matchers == {"alertname": "A"} and s.end == at(60)
+    assert s.kind == "silenced" and s.end == at(60) and s.rule == "A"
+    # The regex matcher is kept: dropping it would widen the silence to every job.
+    assert s.matchers == {"alertname": "A", "job": {"op": "=~", "value": "x.*"}}
+
+
+def test_silence_matchers_never_widen():
+    from aqa.ingest.alertmanager import _matchers
+    from aqa.models import Evidence
+    from aqa.policy import evidence_matches
+
+    m = _matchers(
+        [
+            {"name": "alertname", "value": "Disk.*", "isRegex": True},
+            {"name": "cluster", "value": "prod"},
+            {"name": "severity", "value": "critical", "isEqual": False},
+            {"name": "team", "value": "db", "isRegex": True, "isEqual": False},
+            {"name": "team", "value": "", "isEqual": False},
+        ]
+    )
+    ev = Evidence(at(0), "silenced", matchers=m)
+
+    class E:
+        def __init__(self, **labels):
+            self.labels, self.fingerprint, self.rule, self.service = labels, "", "", ""
+
+    base = {"cluster": "prod", "severity": "warning", "team": "web"}
+    assert evidence_matches(ev, E(alertname="DiskFull", **base))
+    assert not evidence_matches(ev, E(alertname="CPUHigh", **base))  # regex is anchored
+    assert not evidence_matches(ev, E(alertname="MyDiskFull", **base))
+    assert not evidence_matches(ev, E(alertname="DiskFull", **{**base, "severity": "critical"}))
+    assert not evidence_matches(ev, E(alertname="DiskFull", **{**base, "team": "db"}))
+    assert not evidence_matches(ev, E(alertname="DiskFull", **{**base, "team": ""}))
+    assert not evidence_matches(ev, E(alertname="DiskFull", **{**base, "cluster": "dev"}))
+    bad = Evidence(at(0), "silenced", matchers={"alertname": {"op": "=~", "value": "("}})
+    assert not evidence_matches(bad, E(alertname="("))  # an unparsable regex matches nothing
 
 
 def test_failed_source_leaves_no_window(tmp_path):
@@ -248,3 +282,15 @@ def test_failed_source_leaves_no_window(tmp_path):
         assert store.get_meta("window") is None
         with pytest.raises(ValueError, match="no ingest"):
             store.load()
+
+
+def test_evidence_row_with_only_matchers(tmp_path):
+    from aqa.ingest.files import read_evidence
+
+    f = tmp_path / "ev.jsonl"
+    f.write_text(
+        '{"time": "2026-11-10T00:00:00Z", "end": "2026-11-12T00:00:00Z", "kind": "silenced", '
+        '"matchers": {"alertname": "CPUHigh"}}\n'
+    )
+    (ev,) = read_evidence([f])
+    assert ev.matchers == {"alertname": "CPUHigh"}

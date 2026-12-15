@@ -112,7 +112,8 @@ class Evidence:
     text: str = ""
     project: str = ""
     end: datetime | None = None  # silences have a window
-    matchers: dict[str, str] = field(default_factory=dict)  # silences match labels
+    # Silences match labels: a value (equal) or {"op", "value"} for !=, =~ and !~.
+    matchers: dict = field(default_factory=dict)
     source: str = "evidence"
 
 

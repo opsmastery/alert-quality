@@ -442,8 +442,8 @@ def apply_proposal(
         == 0
     ):
         raise ProposeError(f"branch {branch} already exists")
-    if not proposal.files:
-        raise ProposeError("no rule file changes to apply")
+    if not proposal.files and not proposal.inhibit_rules:
+        raise ProposeError("nothing to apply: no rule changes and no inhibitions")
     for path in proposal.files:
         try:
             path.resolve().relative_to(top)

@@ -30,4 +30,4 @@ aqa propose --apply --repo ../alert-rules --open-pr github      # also push and 
 aqa propose --apply --repo ../alert-rules --open-pr gitlab      # draft merge request (glab)
 ```
 
-`--apply` refuses a work tree with uncommitted changes and an existing branch name. It creates `aqa/alert-fixes-<window end>` (or `--branch`) from the current HEAD, writes the files, and commits. It never commits to or pushes the branch you were on. `--open-pr` pushes the new branch to `origin` and opens a **draft**, so a human always reviews and merges.
+`--apply` refuses a work tree with uncommitted changes and an existing branch name. It creates `aqa/alert-fixes-<window end>` (or `--branch`) from the current HEAD, writes the files, and commits. Inhibitions go in `alertmanager-inhibit-rules.aqa.yaml` at the top of the repository; a proposal with only inhibitions is applied too. A proposal with nothing in it is refused. It never commits to or pushes the branch you were on. `--open-pr` pushes the new branch to `origin` and opens a **draft**, so a human always reviews and merges.

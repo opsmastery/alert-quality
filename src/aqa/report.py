@@ -17,6 +17,7 @@ DETECTOR_TITLES = {
     "silent_rule": "Silent rule",
     "wrong_severity": "Wrong severity",
     "cause_based": "Cause-based paging",
+    "missed_incident": "Missed incident",
 }
 
 CSS = """
@@ -221,6 +222,7 @@ def render_html(report: dict) -> str:
                 "<b style='color:var(--red)'>missed: no alert</b>"
                 if i["missed"]
                 else f"<code>{escape(i['first_rule'])}</code>"
+                + (" <span class='pill'>after people noticed</span>" if i.get("late") else "")
             )
             others = ", ".join(r for r in i["rules"] if r != i["first_rule"])
             out.append(

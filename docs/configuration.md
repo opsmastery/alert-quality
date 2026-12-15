@@ -27,7 +27,7 @@ All sources are read-only. Configure the ones you have.
 | `pagerduty.token_env` | Environment variable with a read-only REST key (default `PAGERDUTY_API_TOKEN`) |
 | `pagerduty.service_ids` | Limit to these services |
 | `pagerduty.rule_pattern` | Regex whose first group is the rule name in an incident title. The default reads Alertmanager's `[FIRING:n] AlertName ...` |
-| `incidents_csv` | `start,end,name` rows, plus optional `id`, `service` and `team` |
+| `incidents_csv` | `start,end,name` rows, plus optional `id`, `service`, `team` and `detected` (when a person noticed) |
 | `evidence` | Path or glob of evidence events (JSON lines or CSV). See [policy.md](policy.md) |
 
 `rule_files` lists the Prometheus rule files (globs allowed) used for backtests and `aqa propose`.
@@ -51,6 +51,8 @@ All sources are read-only. Configure the ones you have.
 | `detectors.silent_rule.min_days` | `90`: shorter windows skip the detector and say so in the report |
 | `detectors.wrong_severity.min_night_pages`, `.min_share` | `5`, `0.8` |
 | `detectors.cause_based.min_pages`, `.metric_patterns` | `5`; regexes matched against the rule's metric names: `cpu`, `memory`, `node_load`, `node_disk`, `filesystem`, `inode`, `swap` |
+| `missed_incident.slo_target` | `0.999`: the error budget for drafted burn-rate rules |
+| `missed_incident.signals` | Signal templates tried for each service with missed incidents: `name`, `kind` (`ratio` or `latency`), `expr` with `$service`. See [missed-incidents.md](missed-incidents.md) |
 
 ## Backtest
 

@@ -19,3 +19,4 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Alerts per incident in the team roll-up, and the number of alerts per incident in the coverage table (AQA-207).
 - Fires-during-maintenance detector over silences and a new `maintenance` evidence kind, with a suggested `time_intervals` entry for recurring windows; silent-rule detector for 90+ day windows, never proposing removal (AQA-204).
 - Wrong-severity detector (night pages answered only in the morning) and cause-based paging detector (CPU, memory, disk and similar rules that matched no incident), with metric names read from the rule expression (AQA-202).
+- Missed-incident rule drafting: finds the signal that led each missed or late incident and drafts an SLO burn-rate or threshold rule, simulated over the window, into `aqa-drafted-rules.yml`. Incidents CSV gains a `detected` column, and the report marks alerts that came after people noticed (AQA-201).

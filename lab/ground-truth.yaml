@@ -37,3 +37,7 @@ delivery_failures:
 
 missed_incidents:
   services: [search]
+
+# Services where aqa should draft a new rule for the missed incidents (AQA-201).
+drafted_rules:
+  services: [search]

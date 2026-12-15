@@ -254,6 +254,7 @@ def test_demo_end_to_end_is_deterministic(tmp_path):
         "duplicate": 1,
         "fires_during_maintenance": 1,
         "flapping": 2,
+        "missed_incident": 1,
         "never_actioned": 4,
         "self_resolving": 2,
         "threshold_in_normal_range": 1,

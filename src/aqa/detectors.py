@@ -41,6 +41,7 @@ class Finding:
     def sort_key(self) -> tuple:
         order = {
             "delivery_failure": 0,
+            "missed_incident": 0.5,
             "never_actioned": 1,
             "self_resolving": 2,
             "flapping": 3,

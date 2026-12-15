@@ -75,6 +75,12 @@ class CoverageRow:
     alerts: int = 0  # firings that matched the incident, across all rules
 
     @property
+    def late(self) -> bool:
+        """People noticed before the first alert (needs the incident's ``detected`` time)."""
+        d = self.incident.detected
+        return d is not None and self.first_alert is not None and self.first_alert > d
+
+    @property
     def delay_min(self) -> float | None:
         if self.first_alert is None:
             return None

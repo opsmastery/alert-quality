@@ -72,6 +72,14 @@ def score(report: dict, truth: dict) -> list[Check]:
         failures = report.get("delivery_failures") or []
         ok = any(d["receiver"] == receiver and d["failed"] > 0 for d in failures)
         checks.append(Check(f"delivery failure: {receiver}", ok, f"{len(failures)} reported"))
+    for service in (truth.get("drafted_rules") or {}).get("services") or []:
+        drafts = [
+            f
+            for f in report["findings"]
+            if f["detector"] == "missed_incident"
+            and (f.get("change") or {}).get("rule", {}).get("labels", {}).get("service") == service
+        ]
+        checks.append(Check(f"drafted rule: {service}", bool(drafts), "no draft"))
     for service in (truth.get("missed_incidents") or {}).get("services") or []:
         missed = [i for i in report["incidents"] if i["service"] == service and i["missed"]]
         checks.append(Check(f"missed incident: {service}", bool(missed), f"{len(missed)} missed"))

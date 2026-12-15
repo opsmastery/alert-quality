@@ -296,7 +296,29 @@ def build_metrics() -> dict[str, list[Series]]:
     for i in range(a, a + INCIDENTS[5].minutes):
         hb[i] = 1.0
     out[q["BillingHeartbeatMissing"][0]] = [_series({"job": "billing-cron"}, hb)]
+
+    # Search error ratio: no rule reads it, so INC-105 is a missed incident. The ratio starts
+    # climbing 6 minutes before the incident: the leading signal aqa drafts a rule from.
+    # Its own seed, so adding it left every other series unchanged.
+    srng = random.Random(20261121)
+    ratio = [0.0004 + srng.random() * 0.0004 for _ in range(N)]
+    s_inc = INCIDENTS[4]
+    a = _idx(s_inc.start) - 6
+    for i in range(a, _idx(s_inc.start) + s_inc.minutes):
+        ratio[i] = 0.06 + srng.random() * 0.02
+    search = DEFAULTS["missed_incident"]["signals"][0]["expr"].replace("$service", "search")
+    out[search] = [_series({"service": "search"}, ratio)]
     return out
+
+
+def _template_queries() -> set[str]:
+    """Missed-incident signal templates: a real Prometheus answers these with no data."""
+    services = {i.service for i in INCIDENTS}
+    return {
+        s["expr"].replace("$service", svc)
+        for s in DEFAULTS["missed_incident"]["signals"]
+        for svc in services
+    }
 
 
 def _rule_exprs() -> dict[str, str]:
@@ -314,6 +336,8 @@ class SyntheticSource:
     def query_range(self, expr, start, end, step):
         self.queries.append(expr)
         if expr not in self.metrics:
+            if expr in _template_queries():
+                return []
             raise KeyError(f"demo has no synthetic data for {expr!r}")
         lo, hi = start.timestamp(), end.timestamp()
         return [

@@ -140,6 +140,72 @@ def test_join_matches_pages_to_the_closest_firing():
     assert len(unpaged) == 1 and unpaged[0].start == at(0)
 
 
+def _naive_join_matches(ds, within):
+    """The original O(pages x firings) matching, kept as the reference."""
+    matched, out = set(), {}
+    for page in ds.pages:
+        best = None
+        for f in ds.firings:
+            if f.rule != page.rule or id(f) in matched:
+                continue
+            gap = abs(f.start - page.created)
+            if gap <= within and (best is None or gap < best[0]):
+                best = (gap, f)
+        if best:
+            matched.add(id(best[1]))
+            out[page.page_id] = best[1].fingerprint
+    return out
+
+
+def test_join_matches_like_the_full_scan():
+    import random
+
+    rng = random.Random(7)
+    firings = [
+        firing(f"R{rng.randrange(3)}", at(m), at(m + 5), {"i": str(i)})
+        for i, m in enumerate(rng.randrange(0, 600) for _ in range(400))
+    ]
+    pages = [
+        Page(
+            f"P{i}",
+            f"R{rng.randrange(3)}",
+            "t",
+            "svc",
+            "t",
+            at(rng.randrange(0, 600)),
+            None,
+            None,
+            "high",
+        )
+        for i in range(300)
+    ]
+    ds = Dataset(T0, at(700), ["alertmanager_archive", "pagerduty"], firings=firings, pages=pages)
+    cfg = make_config()
+    within = timedelta(seconds=cfg.seconds("detectors", "page_match", "within"))
+    expected = _naive_join_matches(ds, within)
+    assert 100 < len(expected) < len(pages)  # most pages match, some don't
+    events, _ = join(ds, cfg)
+    got = {e.page_id: e.fingerprint for e in events if e.page_id and e.page_id in expected}
+    assert got == expected
+    assert len(events) == len(pages) + len(firings) - len(expected)
+
+
+def test_join_scales_past_quadratic():
+    import time as clock
+
+    n = 20000
+    firings = [firing("R", at(i * 10), at(i * 10 + 5), {"i": str(i)}) for i in range(n)]
+    pages = [
+        Page(f"P{i}", "R", "t", "svc", "t", at(i * 10 + 1), None, None, "high") for i in range(n)
+    ]
+    ds = Dataset(T0, at(n * 10), ["pagerduty"], firings=firings, pages=pages)
+    began = clock.perf_counter()
+    events, _ = join(ds, make_config())
+    # The full scan does 200 million comparisons here and takes minutes.
+    assert clock.perf_counter() - began < 10
+    assert len(events) == n and all(e.fingerprint != f"page:{e.page_id}" for e in events)
+
+
 def _noisy_dataset(with_evidence=True):
     firings, pages, evidence = [], [], []
     for i in range(20):

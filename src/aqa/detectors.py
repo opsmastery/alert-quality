@@ -265,6 +265,27 @@ def duplicates(analysis: Analysis, conf: dict) -> list[Finding]:
             if (rb.actionable_rate or 0) > (ra.actionable_rate or 0):
                 source, target = b, a
             equal = [k for k in EQUAL_LABEL_CANDIDATES if k in label_keys[a] and k in label_keys[b]]
+            if equal:
+                fix = (
+                    f"Merge the two rules, or inhibit {target} while {source} fires "
+                    f"(Alertmanager inhibition, equal on {', '.join(equal)})."
+                )
+                change: dict | None = {
+                    "kind": "inhibit",
+                    "source": source,
+                    "target": target,
+                    "equal": equal,
+                }
+            else:
+                # An inhibition without `equal` mutes the target everywhere whenever the source
+                # fires anywhere: in every cluster and namespace. Don't propose one.
+                fix = (
+                    f"Merge the two rules, or inhibit {target} while {source} fires. They share "
+                    f"none of {', '.join(EQUAL_LABEL_CANDIDATES)}, so aqa can't scope an "
+                    "inhibition: add a shared label to both rules first, then inhibit with "
+                    "`equal` on it."
+                )
+                change = None
             out.append(
                 Finding(
                     detector="duplicate",
@@ -274,22 +295,14 @@ def duplicates(analysis: Analysis, conf: dict) -> list[Finding]:
                         f"{a} fires within {int(within.total_seconds())}s of {b} "
                         f"{s_ab:.0%} of the time ({b} with {a}: {s_ba:.0%})."
                     ),
-                    fix=(
-                        f"Merge the two rules, or inhibit {target} while {source} fires "
-                        f"(Alertmanager inhibition, equal on {', '.join(equal) or 'no shared labels'})."
-                    ),
+                    fix=fix,
                     confidence=analysis.rules[target].confidence,
                     evidence={
                         "pair": [a, b],
                         "share_a_with_b": round(s_ab, 3),
                         "share_b_with_a": round(s_ba, 3),
                     },
-                    change={
-                        "kind": "inhibit",
-                        "source": source,
-                        "target": target,
-                        "equal": equal,
-                    },
+                    change=change,
                 )
             )
     return out

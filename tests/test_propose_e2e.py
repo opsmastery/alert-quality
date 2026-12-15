@@ -129,6 +129,12 @@ def test_build_proposal_merges_changes_and_writes_files(tmp_path):
                 },
             },
             {
+                "detector": "duplicate",
+                "rule": "ApiLatency",
+                "summary": "an unscoped inhibition from an older report",
+                "change": {"kind": "inhibit", "source": "ApiErrors", "target": "ApiLatency"},
+            },
+            {
                 "detector": "never_actioned",
                 "rule": "Missing",
                 "summary": "x",
@@ -142,7 +148,12 @@ def test_build_proposal_merges_changes_and_writes_files(tmp_path):
         "self_resolving",
         "flapping",
     ]
-    assert prop.skipped == ["Missing: not found in the rule files"]
+    assert prop.skipped == [
+        "ApiLatency: inhibition by ApiErrors has no shared labels for `equal`; it would mute "
+        "the alert everywhere",
+        "Missing: not found in the rule files",
+    ]
+    assert len(prop.inhibit_rules) == 1 and prop.inhibit_rules[0]["equal"] == ["job"]
     text = prop.files[p]
     assert "> 8\n" in text and "for: 5m" in text and "severity: ticket" in text
     assert text.count("> 8") == 1

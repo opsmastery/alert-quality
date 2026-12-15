@@ -14,6 +14,6 @@
 | `rules` | Per-rule metrics, `score`, `grade`, `confidence`, top evidence reasons, `rule_file` |
 | `findings` | `detector`, `rule`, `instances`, `summary`, `fix`, `confidence`, `evidence`, `change` (what `propose` writes, or `null`), `backtest` summary |
 | `backtests` | Per rule: mode, step, queries, baseline, observed and simulated firings, current, recommended, reason and the full `grid` |
-| `incidents` | Coverage per incident: first rule, first alert, detection delay, other rules, `missed` |
+| `incidents` | Coverage per incident: first rule, first alert, detection delay, other rules, `alerts` (firings that matched), `missed` |
 | `label_sample` | Pages to label for calibration |
 | `calibration` | Agreement per team and disagreements, when `--labels` was given |

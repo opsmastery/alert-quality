@@ -72,6 +72,7 @@ class CoverageRow:
     first_rule: str | None
     first_alert: datetime | None
     rules: list[str]
+    alerts: int = 0  # firings that matched the incident, across all rules
 
     @property
     def delay_min(self) -> float | None:
@@ -90,6 +91,8 @@ class TeamStats:
     after_hours_pages: int
     pages_per_shift: float
     missed_incidents: int
+    incidents: int = 0
+    alerts_per_incident: float | None = None  # mean alerts over this team's alerted incidents
 
 
 @dataclass
@@ -246,6 +249,7 @@ def coverage(
                 first_rule=hits[0].rule if hits else None,
                 first_alert=hits[0].start if hits else None,
                 rules=rules,
+                alerts=len(hits),
             )
         )
     return rows
@@ -401,15 +405,21 @@ def _team_rollups(events, cov, ds, cfg, tz, ah_start, ah_end) -> list[TeamStats]
         if e.service and e.team:
             service_team[e.service][e.team] += 1
     missed: dict[str, int] = defaultdict(int)
+    incidents: dict[str, int] = defaultdict(int)
+    alert_counts: dict[str, list[int]] = defaultdict(list)
     for row in cov:
+        team = row.incident.team
+        if not team and row.incident.service in service_team:
+            counts = service_team[row.incident.service]
+            team = min(counts, key=lambda t: (-counts[t], t))
+        team = team or "unassigned"
+        incidents[team] += 1
         if row.first_rule is None:
-            team = row.incident.team
-            if not team and row.incident.service in service_team:
-                counts = service_team[row.incident.service]
-                team = min(counts, key=lambda t: (-counts[t], t))
-            missed[team or "unassigned"] += 1
+            missed[team] += 1
+        else:
+            alert_counts[team].append(row.alerts)
     out = []
-    for team in sorted(set(per_team) | set(missed)):
+    for team in sorted(set(per_team) | set(incidents)):
         evs = per_team.get(team, [])
         pages = [e for e in evs if e.paged]
         judged = [e for e in pages if e.actioned is not None]
@@ -426,6 +436,12 @@ def _team_rollups(events, cov, ds, cfg, tz, ah_start, ah_end) -> list[TeamStats]
                 ),
                 pages_per_shift=round(len(pages) / shifts, 1),
                 missed_incidents=missed.get(team, 0),
+                incidents=incidents.get(team, 0),
+                alerts_per_incident=(
+                    round(statistics.mean(alert_counts[team]), 1)
+                    if alert_counts.get(team)
+                    else None
+                ),
             )
         )
     return out

@@ -214,6 +214,7 @@ def build_report(
                 "first_alert": iso(c.first_alert),
                 "detection_delay_min": c.delay_min,
                 "rules": c.rules,
+                "alerts": c.alerts,
                 "missed": c.first_rule is None,
             }
             for c in analysis.coverage

@@ -100,13 +100,16 @@ def render_html(report: dict) -> str:
     out.append(
         "<h2>Teams</h2><table><tr><th>Team</th><th class='n'>Rules</th><th class='n'>Pages</th>"
         "<th class='n'>Pages per shift</th><th class='n'>Noise ratio</th>"
-        "<th class='n'>After-hours</th><th class='n'>Missed incidents</th></tr>"
+        "<th class='n'>After-hours</th><th class='n'>Incidents</th><th class='n'>Missed</th>"
+        "<th class='n'>Alerts per incident</th></tr>"
     )
     for t in report["teams"]:
         out.append(
             f"<tr><td>{escape(t['team'])}</td><td class='n'>{t['rules']}</td><td class='n'>{t['pages']}</td>"
             f"<td class='n'>{t['pages_per_shift']}</td><td class='n'>{_fmt(t['noise_ratio'], pct=True)}</td>"
-            f"<td class='n'>{t['after_hours_pages']}</td><td class='n'>{t['missed_incidents']}</td></tr>"
+            f"<td class='n'>{t['after_hours_pages']}</td><td class='n'>{t.get('incidents', 0)}</td>"
+            f"<td class='n'>{t['missed_incidents']}</td>"
+            f"<td class='n'>{_fmt(t.get('alerts_per_incident'))}</td></tr>"
         )
     out.append("</table>")
 
@@ -206,7 +209,8 @@ def render_html(report: dict) -> str:
     if report["incidents"]:
         out.append(
             "<h2>Incident coverage</h2><table><tr><th>Incident</th><th>Start</th><th>Service</th>"
-            "<th>First alert</th><th class='n'>Delay (min)</th><th>Other rules</th></tr>"
+            "<th>First alert</th><th class='n'>Delay (min)</th><th class='n'>Alerts</th>"
+            "<th>Other rules</th></tr>"
         )
         for i in report["incidents"]:
             first = (
@@ -217,7 +221,8 @@ def render_html(report: dict) -> str:
             others = ", ".join(r for r in i["rules"] if r != i["first_rule"])
             out.append(
                 f"<tr><td>{escape(i['name'])}</td><td>{escape(i['start'])}</td><td>{escape(i['service'])}</td>"
-                f"<td>{first}</td><td class='n'>{_fmt(i['detection_delay_min'])}</td><td>{escape(others)}</td></tr>"
+                f"<td>{first}</td><td class='n'>{_fmt(i['detection_delay_min'])}</td>"
+                f"<td class='n'>{i.get('alerts', 0)}</td><td>{escape(others)}</td></tr>"
             )
         out.append("</table>")
 

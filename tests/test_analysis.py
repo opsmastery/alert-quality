@@ -251,3 +251,25 @@ def test_calibration_agreement():
     cal = calibrate(a, labels)
     assert cal["teams"]["t"] == {"labelled": 3, "agreement": 0.667}
     assert cal["disagreements"][0]["event_id"] == "N1"
+
+
+def test_alerts_per_incident_in_the_team_rollup():
+    firings = [
+        firing("A", at(1), at(20)),
+        firing("B", at(2), at(20)),
+        firing("B", at(3), at(20), {"pod": "p2"}),
+        firing("A", at(101), at(120)),
+    ]
+    incidents = [
+        Incident("I1", "three alerts", at(0), at(30), service="svc"),
+        Incident("I2", "one alert", at(100), at(130), service="svc"),
+        Incident("I3", "missed", at(500), at(530), service="svc"),
+        Incident("I4", "other team", at(700), at(730), team="db"),
+    ]
+    ds = Dataset(T0, T0 + timedelta(days=7), ["alertmanager_archive"], firings, incidents=incidents)
+    a = analyze(ds, make_config())
+    assert [c.alerts for c in a.coverage] == [3, 1, 0, 0]
+    teams = {t.team: t for t in a.teams}
+    assert teams["t"].incidents == 3 and teams["t"].missed_incidents == 1
+    assert teams["t"].alerts_per_incident == 2.0  # (3 + 1) / 2 alerted incidents
+    assert teams["db"].incidents == 1 and teams["db"].alerts_per_incident is None

@@ -1,0 +1,68 @@
+# aqa-lab rules: the demo's lab cases, running live. See lab/README.md and lab/ground-truth.yaml.
+groups:
+  - name: checkout
+    rules:
+      # Good rule: fires during real incidents and people act on it.
+      - alert: HighErrorRate
+        expr: sum by (service) (rate(http_requests_errors_total{service="checkout"}[5m])) / sum by (service) (rate(http_requests_total{service="checkout"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: page
+          team: checkout
+        annotations:
+          summary: Checkout error ratio above 5%
+      # Compound rule: latency only matters when there is traffic.
+      - alert: CheckoutLatencyHigh
+        expr: |
+          histogram_quantile(0.99, sum by (le, service) (rate(http_request_duration_seconds_bucket{service="checkout"}[5m]))) > 0.5
+          and on (service)
+          sum by (service) (rate(http_requests_total{service="checkout"}[5m])) > 10
+        for: 5m
+        labels:
+          severity: page
+          team: checkout
+  - name: infra
+    rules:
+      # Cause-based and its threshold sits inside the normal range: pages all the time.
+      - alert: CPUHigh
+        expr: avg by (instance) (rate(node_cpu_seconds_total{mode!="idle"}[5m])) > 0.7
+        for: 1m
+        labels:
+          severity: page
+          team: infra
+      # Flapping: the value hovers around the threshold during bad periods.
+      - alert: DiskLatencyHigh
+        expr: node_disk_io_latency_seconds{device="nvme0n1"} > 0.2
+        labels:
+          severity: page
+          team: storage
+  - name: platform
+    rules:
+      # These two always fire together.
+      - alert: KubePodCrashLooping
+        expr: max by (namespace, pod) (rate(kube_pod_container_status_restarts_total[10m]) * 600) > 1
+        for: 2m
+        labels:
+          severity: page
+          team: platform
+      - alert: KubePodRestartsHigh
+        expr: max by (namespace, pod) (increase(kube_pod_container_status_restarts_total[15m])) > 2
+        labels:
+          severity: page
+          team: platform
+  - name: orders
+    rules:
+      # Self-resolving: short lag spikes clear on their own within minutes.
+      - alert: OrdersQueueBacklog
+        expr: sum by (service) (kafka_consumergroup_lag{service="orders"}) > 5000
+        for: 1m
+        labels:
+          severity: page
+          team: orders
+      # Rare and important: never recommend removing it.
+      - alert: BillingHeartbeatMissing
+        expr: absent(up{job="billing-cron"})
+        for: 10m
+        labels:
+          severity: page
+          team: billing

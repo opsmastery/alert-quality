@@ -1,0 +1,6 @@
+data/
+secrets/
+.docker-empty/
+_to_delete/
+out/
+aqa.local.yaml

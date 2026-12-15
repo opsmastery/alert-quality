@@ -1,0 +1,37 @@
+# aqa config for the aqa-lab run (AQA-115). Run from this folder on a workstation, with the lab's
+# Prometheus and Alertmanager forwarded (see README.md) and data/ copied from the lab host.
+window:
+  days: 7
+timezone: America/Denver
+shift_hours: 168
+
+sources:
+  prometheus:
+    url: http://localhost:19190
+    step: 60s
+  alertmanager:
+    url: http://localhost:19193
+  alertmanager_archive: data/alertmanager-archive.jsonl
+  pagerduty:
+    token_env: PAGERDUTY_API_TOKEN
+    service_ids: [AQA_LAB_SERVICE_ID]  # the "aqa lab" PagerDuty service
+  incidents_csv: data/incidents.csv
+  evidence: data/evidence.jsonl
+
+rule_files:
+  - prometheus/rules/*.yml
+
+defaults:
+  window: 60m
+  actioned_if_any:
+    - incident_linked
+    - change_on_service
+    - runbook_executed
+    - ticket_created: { within: 24h }
+  not_actioned_if_any:
+    - silenced
+    - resolved_before_ack
+
+rules:
+  BillingHeartbeatMissing:
+    expected: rare_and_actioned

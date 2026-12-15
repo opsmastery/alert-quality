@@ -1,0 +1,39 @@
+# What aqa should find on the aqa-lab after about 7 days. Same cases as `aqa demo` (docs/demo.md),
+# produced live by noisemaker/app.py, which writes the real incidents to data/incidents.csv and what
+# responders did to data/evidence.jsonl. score.py checks a report against this file.
+#
+# Per rule:
+#   findings: detectors that must report the rule (for duplicate, the rule is either side of the pair)
+#   not_findings: detectors that must not report it
+#   min_grade: lowest acceptable letter
+#   never_demoted: aqa must not propose demoting it
+rules:
+  HighErrorRate:
+    min_grade: B
+    not_findings: [never_actioned, self_resolving, flapping]
+  CheckoutLatencyHigh:
+    min_grade: B
+    not_findings: [never_actioned, flapping]
+    note: misses the checkout incidents without a latency signal (about 3 in 10)
+  CPUHigh:
+    findings: [never_actioned, flapping]
+    any_of: [self_resolving, threshold_in_normal_range]
+  DiskLatencyHigh:
+    findings: [flapping]
+  KubePodCrashLooping:
+    findings: [duplicate]
+  KubePodRestartsHigh:
+    findings: [duplicate]
+  OrdersQueueBacklog:
+    findings: [self_resolving]
+    never_demoted: true
+    note: it catches the real orders backlogs, so it is tuned, not demoted
+  BillingHeartbeatMissing:
+    never_demoted: true
+    not_findings: [never_actioned]
+
+delivery_failures:
+  receivers: [chat-infra]
+
+missed_incidents:
+  services: [search]

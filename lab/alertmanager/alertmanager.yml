@@ -1,0 +1,32 @@
+# aqa-lab Alertmanager.
+# Every alert goes to the archive (aqa's alertmanager_archive source). Paging alerts also go to the
+# "aqa lab" PagerDuty service. Infra alerts also go to a chat webhook that never answers, so aqa has
+# delivery failures to find. No inhibitions: the duplicate pod rules are a lab case.
+route:
+  receiver: archive
+  group_by: ["..."]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: archive
+      continue: true
+    - receiver: chat-infra
+      matchers: ['team="infra"']
+      continue: true
+    - receiver: pagerduty
+      matchers: ['severity="page"']
+
+receivers:
+  - name: archive
+    webhook_configs:
+      - url: http://noisemaker:8000/webhook
+        send_resolved: true
+  - name: chat-infra
+    webhook_configs:
+      - url: http://chat-sink.invalid:8080/hook
+        send_resolved: false
+  - name: pagerduty
+    pagerduty_configs:
+      - routing_key_file: /etc/alertmanager/secrets/pd-routing-key
+        send_resolved: true

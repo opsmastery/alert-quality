@@ -226,6 +226,56 @@ def test_apply_commits_on_a_new_branch_and_opens_a_pr(tmp_path):
         apply_proposal(prop, repo, "aqa/fixes", runner=runner)
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_apply_commits_a_proposal_with_only_inhibitions(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "t@example.com")
+    _git(repo, "config", "user.name", "T")
+    _git(repo, "config", "commit.gpgsign", "false")
+    p = repo / "api.yaml"
+    p.write_text(RULES)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+    finding = {
+        "detector": "duplicate",
+        "rule": "ApiLatency",
+        "summary": "dup",
+        "change": {
+            "kind": "inhibit",
+            "source": "ApiErrors",
+            "target": "ApiLatency",
+            "equal": ["job"],
+        },
+    }
+    prop = build_proposal(_report([finding]), load_rules([p]), make_config())
+    assert not prop.files and len(prop.inhibit_rules) == 1
+    log = apply_proposal(prop, repo, "aqa/inhibit")
+    assert "committed the proposed changes" in log
+    shown = subprocess.run(
+        ["git", "show", "--name-only", "--format=%s", "HEAD"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert "alertmanager-inhibit-rules.aqa.yaml" in shown and "api.yaml\n" not in shown
+
+
+def test_apply_refuses_an_empty_proposal(tmp_path):
+    prop = build_proposal(_report([]), load_rules([]), make_config())
+
+    def runner(cmd, cwd):
+        if "--show-toplevel" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, str(tmp_path), "")
+        # A clean tree, and no branch of that name yet.
+        return subprocess.CompletedProcess(cmd, 1 if "--verify" in cmd else 0, "", "")
+
+    with pytest.raises(ProposeError, match="nothing to apply"):
+        apply_proposal(prop, tmp_path, "b", runner=runner)
+
+
 def test_apply_refuses_a_dirty_tree(tmp_path):
     repo = tmp_path / "r"
     repo.mkdir()

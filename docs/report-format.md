@@ -1,0 +1,19 @@
+# Report format (`aqa.report/v1`)
+
+`aqa report` writes `report.json` (sorted keys, so two runs on the same data diff cleanly) and a self-contained `report.html`. The report carries no generation timestamp: the same window and inputs give the same bytes.
+
+| Key | Contents |
+| --- | --- |
+| `schema`, `aqa_version` | `aqa.report/v1` and the tool version |
+| `window` | `start`, `end` (RFC 3339 UTC) and `days` |
+| `sources` | The sources ingested |
+| `notes` | What wasn't measured and why (missing sources, unchecked delivery failures) |
+| `summary` | Rules, firings, pages, actioned, noise ratio, after-hours pages, incidents, missed incidents, findings per detector |
+| `delivery_failures` | Per integration and receiver, or `null` if not checked |
+| `teams` | Team roll-ups (see [metrics.md](metrics.md)) |
+| `rules` | Per-rule metrics, `score`, `grade`, `confidence`, top evidence reasons, `rule_file` |
+| `findings` | `detector`, `rule`, `instances`, `summary`, `fix`, `confidence`, `evidence`, `change` (what `propose` writes, or `null`), `backtest` summary |
+| `backtests` | Per rule: mode, step, queries, baseline, observed and simulated firings, current, recommended, reason and the full `grid` |
+| `incidents` | Coverage per incident: first rule, first alert, detection delay, other rules, `missed` |
+| `label_sample` | Pages to label for calibration |
+| `calibration` | Agreement per team and disagreements, when `--labels` was given |

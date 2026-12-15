@@ -1,0 +1,47 @@
+[project]
+name = "alert-quality-analyzer"
+version = "0.1.0rc1"
+description = "Grade alert rules with evidence from paging history and propose backtested fixes as pull requests."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Jason Vance" }]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Topic :: System :: Monitoring",
+]
+dependencies = [
+  "duckdb>=1.1",        # MIT: one analysis file per run, joins without a server
+  "ruamel.yaml>=0.18",  # MIT: round-trip rule YAML so edits keep comments and layout
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+aqa = "aqa.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/opsmastery/alert-quality"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aqa"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# The formatter owns line length; long string literals (HTML, messages) are left whole.
+ignore = ["E501"]

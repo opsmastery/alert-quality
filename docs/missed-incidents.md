@@ -24,6 +24,8 @@ For each service, aqa runs one range query per signal template in `missed_incide
 
 Replace them with your own metric names. Ratio templates should use a `[5m]` range: the burn-rate draft swaps it for `[1h]` in its long window.
 
+The service name is escaped for a double-quoted PromQL string (backslashes, quotes and newlines), so put `$service` inside double quotes, as the defaults do. It is not escaped for regular expressions: use an equality matcher (`=`), not `=~`.
+
 For every template that returns data, aqa:
 
 1. takes a baseline (median and median absolute deviation) from the time outside that service's incidents and the lead window (`backtest.lead_time`);

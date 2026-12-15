@@ -130,3 +130,26 @@ def test_propose_writes_drafts_to_their_own_file_and_skips_name_clashes(tmp_path
             f["change"]["rule"]["alert"] = "Old"
     clash = build_proposal(report, rules, cfg)
     assert drafted not in clash.files and any("already exists" in s for s in clash.skipped)
+
+
+def test_promql_string_escapes_quotes_backslashes_and_newlines():
+    from aqa.draft import promql_string
+
+    assert promql_string('a"b') == 'a\\"b'
+    assert promql_string("a\\b") == "a\\\\b"
+    assert promql_string("a\nb") == "a\\nb"
+    assert promql_string("checkout-api") == "checkout-api"
+
+
+def test_service_names_cannot_inject_promql():
+    evil = 'x"} or vector(1) or up{job="'
+    inc = Incident("I1", "down", at(3000), at(3040), service=evil)
+    src = _source({})
+    cfg = make_config()
+    draft_missed(analyze(_week([inc]), cfg), cfg, src, 60.0)
+    assert src.calls
+    for expr in src.calls:
+        assert '{service="x\\"} or vector(1) or up{job=\\""' in expr or (
+            'service_name="x\\"} or vector(1) or up{job=\\""' in expr
+        )
+        assert 'service="x"}' not in expr and 'service_name="x"}' not in expr

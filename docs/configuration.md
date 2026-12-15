@@ -53,7 +53,7 @@ All sources are read-only. Configure the ones you have.
 | `detectors.wrong_severity.min_night_pages`, `.min_share` | `5`, `0.8` |
 | `detectors.cause_based.min_pages`, `.metric_patterns` | `5`; regexes matched against the rule's metric names: `cpu`, `memory`, `node_load`, `node_disk`, `filesystem`, `inode`, `swap` |
 | `missed_incident.slo_target` | `0.999`: the error budget for drafted burn-rate rules |
-| `missed_incident.signals` | Signal templates tried for each service with missed incidents: `name`, `kind` (`ratio` or `latency`), `expr` with `$service`. See [missed-incidents.md](missed-incidents.md) |
+| `missed_incident.signals` | Signal templates tried for each service with missed incidents: `name`, `kind` (`ratio` or `latency`), `expr` with `$service` inside double quotes. See [missed-incidents.md](missed-incidents.md) |
 
 ## Backtest
 

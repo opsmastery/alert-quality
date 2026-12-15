@@ -40,3 +40,4 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 - [x] AQA-212 Duplicate alert names: no backtest or proposal for an ambiguous name
 - [x] AQA-213 PagerDuty: read log entries only for the incidents in scope, and split windows past the 10,000 cap
 - [x] AQA-214 Join: match pages only against firings that started near them
+- [x] AQA-215 Drafts: escape service names in signal queries

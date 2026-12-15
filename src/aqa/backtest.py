@@ -519,7 +519,17 @@ class Backtester:
 
     def _choose(self, results, current, relevant, primary):
         must = set(current.caught)
-        eligible = [r for r in results if must.issubset(r.caught)]
+        # Catching more incidents never buys more noise: a setting may send more unrelated
+        # alerts than the current one only while it stays inside the noise budget. Without
+        # this, a threshold inside the normal range fires so often that its alerts overlap
+        # incidents by chance and "catch" them.
+        weeks = max((self.end - self.start).total_seconds() / (7 * 86400), 1e-9)
+        eligible = [
+            r
+            for r in results
+            if must.issubset(r.caught)
+            and (r.unrelated <= current.unrelated or r.unrelated / weeks <= self.budget)
+        ]
 
         def distance(r: SettingResult) -> tuple:
             s, c = r.setting, current.setting

@@ -73,6 +73,15 @@ def _camel(text: str) -> str:
     return "".join(p[:1].upper() + p[1:] for p in re.split(r"[^a-zA-Z0-9]+", text) if p)
 
 
+def promql_string(value: str) -> str:
+    """Escape a value for use inside a double-quoted PromQL string, such as a label matcher.
+
+    Service names come from incident records. Unescaped, a quote in one would end the
+    matcher and the rest of the name would be read as PromQL.
+    """
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
 def _signals(cfg: Config) -> list[Signal]:
     return [Signal(s["name"], s["kind"], s["expr"]) for s in cfg.get("missed_incident", "signals")]
 
@@ -168,7 +177,7 @@ class Drafter:
         tried: list[str] = []
         best: Draft | None = None
         for sig in _signals(self.cfg):
-            expr = sig.expr.replace("$service", service)
+            expr = sig.expr.replace("$service", promql_string(service))
             values = _values(self.source, expr, self.start, self.end, self.step)
             if not any(v is not None for v in values):
                 tried.append(f"{sig.name}: no data")

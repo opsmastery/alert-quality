@@ -30,3 +30,11 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 - [ ] AQA-205 Read rule signals and cost from tvt's export file
 - [x] AQA-206 Calibration: suggested policy edits from label disagreements
 - [x] AQA-207 Alerts per incident in the team roll-up
+
+## Review fixes (Dec 2026)
+
+- [x] AQA-208 Parse timestamps with any number of fraction digits on Python 3.10
+- [ ] AQA-209 Backtest: never recommend a noisier setting to catch incidents by chance
+- [ ] AQA-210 Silences: evaluate regex and negative matchers instead of dropping them
+- [ ] AQA-211 Duplicates: no inhibition without shared labels to scope it
+- [ ] AQA-212 Duplicate alert names: no backtest or proposal for an ambiguous name

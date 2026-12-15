@@ -91,3 +91,20 @@ def test_outer_parentheses_and_words_in_names():
 def test_unbalanced_brackets_raise():
     with pytest.raises(PromQLSplitError):
         parse("sum(rate(x[5m]) > 1")
+
+
+def test_parse_time_accepts_any_fraction_length():
+    # Go drops trailing zeros; Python 3.10 only parses 3 or 6 fraction digits on its own.
+    for frac, micro in (
+        ("1", 100000),
+        ("98", 980000),
+        ("988", 988000),
+        ("9881", 988100),
+        ("98812", 988120),
+        ("988123", 988123),
+        ("988123456", 988123),
+    ):
+        t = parse_time(f"2026-12-13T02:50:12.{frac}Z")
+        assert t.microsecond == micro, frac
+        assert t.tzinfo is UTC or t.utcoffset().total_seconds() == 0
+    assert parse_time("2026-12-13T02:50:12.98+02:00").hour == 0

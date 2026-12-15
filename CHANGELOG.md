@@ -22,3 +22,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Missed-incident rule drafting: finds the signal that led each missed or late incident and drafts an SLO burn-rate or threshold rule, simulated over the window, into `aqa-drafted-rules.yml`. Incidents CSV gains a `detected` column, and the report marks alerts that came after people noticed (AQA-201).
 - Calibration suggests policy edits from label disagreements: extend, add, shorten or remove an action condition, each with the YAML to paste and the labels it fixes and breaks (AQA-206).
 - Opsgenie and Grafana OnCall (Grafana IRM) paging sources, and incident.io as an incident source, all read-only (AQA-203).
+
+### Fixed
+
+- Timestamps with 1, 2, 4 or 5 fraction digits (Go drops trailing zeros) failed to parse on Python 3.10 and stopped the ingest (AQA-208).

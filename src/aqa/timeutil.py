@@ -72,10 +72,11 @@ def parse_time(value: str | datetime | int | float | None) -> datetime | None:
         return None
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
-    # Trim sub-microsecond precision that fromisoformat rejects on 3.10.
-    match = re.match(r"^(.*\.\d{6})\d*(.*)$", text)
+    # Python 3.10's fromisoformat takes exactly 3 or 6 fraction digits. Go (Alertmanager,
+    # Prometheus) drops trailing zeros, so any count from 1 to 9 arrives: pad or trim to 6.
+    match = re.match(r"^(.*T[^.]*)\.(\d+)(.*)$", text)
     if match:
-        text = match.group(1) + match.group(2)
+        text = f"{match.group(1)}.{match.group(2)[:6].ljust(6, '0')}{match.group(3)}"
     parsed = datetime.fromisoformat(text)
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 

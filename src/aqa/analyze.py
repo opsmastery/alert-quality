@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import statistics
 from collections import defaultdict
@@ -132,18 +133,29 @@ def join(ds: Dataset, cfg: Config) -> tuple[list[PageEvent], bool]:
     paging = any(s in PAGING_SOURCES for s in ds.sources)
     within = timedelta(seconds=cfg.seconds("detectors", "page_match", "within"))
     events: list[PageEvent] = []
+    # Per rule, firings sorted by start (ties by input order), so each page looks only at
+    # the firings that started within `within` of it instead of every firing of the rule.
     by_rule: dict[str, list] = defaultdict(list)
-    for f in ds.firings:
-        by_rule[f.rule].append(f)
+    for index, f in enumerate(ds.firings):
+        by_rule[f.rule].append((f.start, index, f))
+    starts: dict[str, list[datetime]] = {}
+    for rule, items in by_rule.items():
+        items.sort(key=lambda item: (item[0], item[1]))
+        starts[rule] = [item[0] for item in items]
     matched: set[int] = set()
     for page in ds.pages:
         best = None
-        for f in by_rule.get(page.rule, []):
-            if id(f) in matched:
-                continue
-            gap = abs(f.start - page.created)
-            if gap <= within and (best is None or gap < best[0]):
-                best = (gap, f)
+        items = by_rule.get(page.rule, [])
+        if items:
+            lo = bisect.bisect_left(starts[page.rule], page.created - within)
+            hi = bisect.bisect_right(starts[page.rule], page.created + within)
+            for start, index, f in items[lo:hi]:
+                if id(f) in matched:
+                    continue
+                # Closest start wins; on a tie, the firing that came first in the input.
+                key = (abs(start - page.created), index)
+                if best is None or key < best[0]:
+                    best = (key, f)
         if best:
             f = best[1]
             matched.add(id(f))

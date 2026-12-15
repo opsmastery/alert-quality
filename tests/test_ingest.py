@@ -12,7 +12,7 @@ from aqa.ingest.http import HttpClient, SourceError
 from aqa.ingest.pagerduty import PagerDutyClient, ingest_pagerduty, rule_from_title
 from aqa.ingest.prometheus import PrometheusClient, Series, firings_from_alerts_series
 from aqa.store import Store
-from aqa.timeutil import iso
+from aqa.timeutil import iso, parse_time
 
 
 def test_webhook_archive_pairs_firing_and_resolved(tmp_path):
@@ -170,6 +170,80 @@ def test_pagerduty_paginates_and_reads_acks_and_notes():
     assert p0.rule == "Rule0" and p0.team == "team-a" and p0.service == "svc"
     assert p0.acknowledged == at(2) and p0.resolved == at(9) and p0.notes == ["rolled back"]
     assert transport.calls[0][1]["Authorization"] == "Token token=tok"
+
+
+def _param(url, name):
+    from urllib.parse import parse_qs, urlparse
+
+    return parse_qs(urlparse(url).query).get(name, [None])[0]
+
+
+def test_pagerduty_splits_windows_past_the_pagination_cap(monkeypatch):
+    import aqa.ingest.pagerduty as pd
+
+    monkeypatch.setattr(pd, "MAX_OFFSET", 200)
+    incidents = [
+        {"id": f"P{i}", "title": "[FIRING:1] Busy", "created_at": iso(at(i))} for i in range(500)
+    ]
+
+    def incidents_handler(url):
+        lo, hi = parse_time(_param(url, "since")), parse_time(_param(url, "until"))
+        inside = [x for x in incidents if lo <= parse_time(x["created_at"]) < hi]
+        offset = int(_param(url, "offset"))
+        return {"incidents": inside[offset : offset + 100], "more": offset + 100 < len(inside)}
+
+    transport = FakeTransport(
+        [("/incidents", incidents_handler), ("/log_entries", {"log_entries": [], "total": 0})]
+    )
+    pages = ingest_pagerduty({}, T0, at(500), client=PagerDutyClient("t", transport=transport))
+    assert sorted(p.page_id for p in pages) == sorted(x["id"] for x in incidents)
+
+
+def test_pagerduty_reads_log_entries_per_incident_when_cheaper():
+    incident = {"id": "P1", "title": "[FIRING:1] A", "created_at": iso(at(1))}
+    ack = {"type": "acknowledge_log_entry", "created_at": iso(at(2)), "incident": {"id": "P1"}}
+
+    def global_log(url):
+        if _param(url, "total") == "true":
+            return {"log_entries": [], "total": 50000, "more": True}
+        raise AssertionError("the account-wide log must not be paged for one incident")
+
+    transport = FakeTransport(
+        [
+            ("/incidents/P1/log_entries", {"log_entries": [ack], "more": False}),
+            ("/incidents?", {"incidents": [incident], "more": False}),
+            ("/log_entries", global_log),
+        ]
+    )
+    conf = {"service_ids": ["S1"]}
+    pages = ingest_pagerduty(conf, T0, at(100), client=PagerDutyClient("t", transport=transport))
+    assert [p.acknowledged for p in pages] == [at(2)]
+
+
+def test_pagerduty_ignores_log_entries_for_other_incidents():
+    incident = {"id": "P1", "title": "[FIRING:1] A", "created_at": iso(at(1))}
+    entries = [
+        {
+            "type": "annotate_log_entry",
+            "created_at": iso(at(2)),
+            "incident": {"id": "P1"},
+            "channel": {"summary": "mine"},
+        },
+        {
+            "type": "annotate_log_entry",
+            "created_at": iso(at(3)),
+            "incident": {"id": "OTHER"},
+            "channel": {"summary": "another team's note"},
+        },
+    ]
+    transport = FakeTransport(
+        [
+            ("/incidents?", {"incidents": [incident], "more": False}),
+            ("/log_entries", {"log_entries": entries, "total": 2, "more": False}),
+        ]
+    )
+    pages = ingest_pagerduty({}, T0, at(100), client=PagerDutyClient("t", transport=transport))
+    assert pages[0].notes == ["mine"]
 
 
 def test_pagerduty_needs_a_token(monkeypatch):

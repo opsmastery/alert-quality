@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 from datetime import datetime, timedelta
@@ -14,6 +15,11 @@ from .http import HttpClient, SourceError, Transport
 DEFAULT_RULE_PATTERN = r"^\[(?:FIRING|RESOLVED)(?::\d+)?\]\s+([^\s(]+)"
 PAGE_SIZE = 100
 MAX_OFFSET = 10000  # PagerDuty's classic pagination stops here
+MIN_SPLIT = timedelta(minutes=1)  # never split a window finer than this
+
+
+class TooManyResults(SourceError):
+    """A single request window holds more than PagerDuty's pagination can return."""
 
 
 class PagerDutyClient:
@@ -49,10 +55,46 @@ class PagerDutyClient:
                 return out
             offset += PAGE_SIZE
             if offset >= MAX_OFFSET:
-                raise SourceError(
+                raise TooManyResults(
                     f"PagerDuty {path}: more than {MAX_OFFSET} results; narrow the window "
                     "or set sources.pagerduty.service_ids"
                 )
+
+    def paginate_window(
+        self,
+        path: str,
+        key: str,
+        params: list[tuple[str, object]],
+        start: datetime,
+        end: datetime,
+    ) -> list[dict]:
+        """Read ``[start, end)``, halving the window whenever one holds too many results.
+
+        Results are de-duplicated by id, since PagerDuty's window edges may overlap.
+        """
+        window = params + [("since", iso(start)), ("until", iso(end)), ("time_zone", "UTC")]
+        try:
+            return self.paginate(path, key, window)
+        except TooManyResults:
+            if end - start <= MIN_SPLIT:
+                raise
+        mid = start + (end - start) / 2
+        seen: set[str] = set()
+        out: list[dict] = []
+        for item in self.paginate_window(path, key, params, start, mid) + self.paginate_window(
+            path, key, params, mid, end
+        ):
+            item_id = item.get("id")
+            if item_id is not None:
+                if item_id in seen:
+                    continue
+                seen.add(item_id)
+            out.append(item)
+        return out
+
+    def count(self, path: str, params: list[tuple[str, object]]) -> int:
+        body = self.http.get_json(path, params + [("limit", 1), ("offset", 0), ("total", "true")])
+        return int(body.get("total") or 0)
 
 
 def rule_from_title(title: str, pattern: str = DEFAULT_RULE_PATTERN) -> str:
@@ -60,6 +102,37 @@ def rule_from_title(title: str, pattern: str = DEFAULT_RULE_PATTERN) -> str:
     if match:
         return match.group(1)
     return (title or "").strip()
+
+
+def _log_entries(
+    client: PagerDutyClient, incident_ids: list[str], start: datetime, end: datetime
+) -> list[dict]:
+    """Log entries (acks, notes, resolves) for these incidents only.
+
+    The account-wide log can't be filtered by service, so aqa reads whichever is fewer
+    requests: one per incident, or the whole log for the window. Either way only entries
+    for ``incident_ids`` are kept.
+    """
+    if not incident_ids:
+        return []
+    wanted = set(incident_ids)
+    detail: list[tuple[str, object]] = [("is_overview", "false")]
+    # Acks and notes can land after the window closes; read a day past it.
+    until = end + timedelta(days=1)
+    window = detail + [("since", iso(start)), ("until", iso(until)), ("time_zone", "UTC")]
+    total = client.count("/log_entries", window)
+    if len(incident_ids) < math.ceil(total / PAGE_SIZE):
+        entries: list[dict] = []
+        for incident_id in incident_ids:
+            for entry in client.paginate(
+                f"/incidents/{incident_id}/log_entries", "log_entries", detail
+            ):
+                created = parse_time(entry.get("created_at"))
+                if created is not None and created < until:
+                    entries.append(entry)
+    else:
+        entries = client.paginate_window("/log_entries", "log_entries", detail, start, until)
+    return [e for e in entries if (e.get("incident") or {}).get("id") in wanted]
 
 
 def ingest_pagerduty(
@@ -73,22 +146,10 @@ def ingest_pagerduty(
     client = client or PagerDutyClient.from_config(conf)
     pattern = conf.get("rule_pattern", DEFAULT_RULE_PATTERN)
     params: list[tuple[str, object]] = [
-        ("since", iso(window_start)),
-        ("until", iso(window_end)),
-        ("time_zone", "UTC"),
+        ("service_ids[]", service_id) for service_id in conf.get("service_ids", []) or []
     ]
-    for service_id in conf.get("service_ids", []) or []:
-        params.append(("service_ids[]", service_id))
-    incidents = client.paginate("/incidents", "incidents", params)
-
-    # Acks and notes can land after the window closes; read a day past it.
-    log_params: list[tuple[str, object]] = [
-        ("since", iso(window_start)),
-        ("until", iso(window_end + timedelta(days=1))),
-        ("time_zone", "UTC"),
-        ("is_overview", "false"),
-    ]
-    entries = client.paginate("/log_entries", "log_entries", log_params)
+    incidents = client.paginate_window("/incidents", "incidents", params, window_start, window_end)
+    entries = _log_entries(client, [inc["id"] for inc in incidents], window_start, window_end)
     acks: dict[str, datetime] = {}
     resolves: dict[str, datetime] = {}
     notes: dict[str, list[str]] = {}

@@ -89,6 +89,9 @@ def build_proposal(
         if f["detector"] not in rc.detectors:
             rc.detectors.append(f["detector"])
         if kind == "demote":
+            if rc.labels.get(demote_label) == demote_to:
+                rc.lines.append(f"Also: {f['summary']}")  # a second detector, same demotion
+                continue
             if rule.labels.get(demote_label) == demote_to:
                 skipped.append(f"{rule.alert}: already {demote_label}={demote_to}")
                 continue

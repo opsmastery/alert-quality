@@ -7,12 +7,13 @@ Findings are rolled up by template: one finding per rule, with the number of ins
 from __future__ import annotations
 
 import bisect
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import timedelta
 from zoneinfo import ZoneInfo
 
-from .analyze import Analysis
+from .analyze import Analysis, _parse_hhmm, is_after_hours
 from .config import Config
 from .models import Evidence
 from .policy import evidence_matches
@@ -45,10 +46,12 @@ class Finding:
             "flapping": 3,
             "duplicate": 4,
             "threshold_in_normal_range": 5,
-            "fires_during_maintenance": 6,
-            "silent_rule": 7,
+            "wrong_severity": 6,
+            "cause_based": 7,
+            "fires_during_maintenance": 8,
+            "silent_rule": 9,
         }
-        return (order.get(self.detector, 9), self.rule)
+        return (order.get(self.detector, 10), self.rule)
 
     def as_dict(self) -> dict:
         return {
@@ -74,6 +77,10 @@ def run_detectors(analysis: Analysis, cfg: Config, rules: RuleSet | None = None)
     findings += flapping(analysis, det["flapping"])
     findings += duplicates(analysis, det["duplicate"])
     findings += fires_during_maintenance(analysis, det["maintenance"], tz)
+    ah = cfg.get("after_hours") or {}
+    hours = (_parse_hhmm(ah.get("start", "22:00")), _parse_hhmm(ah.get("end", "07:00")))
+    findings += wrong_severity(analysis, det["wrong_severity"], tz, hours)
+    findings += cause_based(analysis, rules, det["cause_based"])
     findings += silent_rules(analysis, rules, det["silent_rule"])
     findings.sort(key=Finding.sort_key)
     return findings
@@ -401,6 +408,129 @@ def silent_rules(analysis: Analysis, rules: RuleSet | None, conf: dict) -> list[
                     "days": round(analysis.dataset.days, 1),
                     "severity": rule.labels.get("severity", ""),
                     "file": rule.file.name,
+                },
+            )
+        )
+    return out
+
+
+def wrong_severity(analysis: Analysis, conf: dict, tz: ZoneInfo, hours: tuple) -> list[Finding]:
+    """Pages at night that nobody answers until morning: the page could have been a ticket."""
+    if not analysis.paging_connected:
+        return []  # without acks, "answered at night" is unknown
+    start, end = hours
+    out = []
+    for rule, evs in sorted(analysis.events_by_rule().items()):
+        stats = analysis.rules[rule]
+        if stats.expected == "rare_and_actioned":
+            continue
+        night = [e for e in evs if e.paged and is_after_hours(e.start, tz, start, end)]
+        if len(night) < int(conf["min_night_pages"]):
+            continue
+        waited = [
+            e
+            for e in night
+            if e.ack is None
+            or not is_after_hours(e.ack, tz, start, end)
+            or e.ack - e.start > timedelta(hours=12)
+        ]
+        share = len(waited) / len(night)
+        if share < float(conf["min_share"]):
+            continue
+        caught = stats.incidents_first + stats.incidents_late
+        if caught:
+            change = None
+            fix = (
+                f"It caught {caught} incident(s), so keep it, but route its night pages to business "
+                "hours (`active_time_intervals` on its route) or raise the threshold so only urgent "
+                "cases page at night."
+            )
+        else:
+            change = {"kind": "demote"}
+            fix = (
+                "Lower its severity so it opens a ticket for the morning, or route it with "
+                "`active_time_intervals` so it only pages in business hours."
+            )
+        out.append(
+            Finding(
+                detector="wrong_severity",
+                rule=rule,
+                instances=stats.instances,
+                summary=(
+                    f"{len(night)} pages after hours; {len(waited)} ({share:.0%}) waited until "
+                    "morning for an acknowledgement or got none."
+                ),
+                fix=fix,
+                confidence=stats.confidence,
+                evidence={
+                    "night_pages": len(night),
+                    "waited_until_morning": len(waited),
+                    "share": round(share, 3),
+                    "incidents_caught": caught,
+                },
+                change=change,
+            )
+        )
+    return out
+
+
+PROMQL_KEYWORDS = {"and", "or", "unless", "bool", "offset", "by", "without", "on", "ignoring"}
+PROMQL_KEYWORDS |= {"group_left", "group_right", "inf", "nan"}
+
+
+def metric_names(expr: str) -> list[str]:
+    """Metric names in a PromQL expression: identifiers that aren't functions, labels or keywords."""
+    text = re.sub(r'"(?:[^"\\]|\\.)*"', "", expr)  # strings
+    text = re.sub(r"\{[^}]*\}", "", text)  # label matchers
+    text = re.sub(r"\[[^\]]*\]", "", text)  # range selectors
+    text = re.sub(
+        r"\b(by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)", "", text
+    )  # label lists
+    names = set()
+    for m in re.finditer(r"(?<![\w.])([a-zA-Z_:][a-zA-Z0-9_:]*)(\s*\()?", text):
+        word, call = m.group(1), m.group(2)
+        if call or word.lower() in PROMQL_KEYWORDS:
+            continue
+        names.add(word)
+    return sorted(names)
+
+
+def cause_based(analysis: Analysis, rules: RuleSet | None, conf: dict) -> list[Finding]:
+    """Paging on a cause (CPU, memory, disk) that never lined up with a user-facing incident."""
+    if rules is None or not analysis.dataset.incidents:
+        return []  # "no user-facing impact" needs incident records to mean anything
+    patterns = [re.compile(p, re.IGNORECASE) for p in conf["metric_patterns"]]
+    out = []
+    for name, stats in sorted(analysis.rules.items()):
+        rule = rules.get(name)
+        if rule is None or stats.pages < int(conf["min_pages"]):
+            continue
+        if stats.incidents_first or stats.incidents_late:
+            continue
+        names = metric_names(rule.expr)
+        causes = [n for n in names if any(p.search(n) for p in patterns)]
+        if not causes:
+            continue
+        services = ", ".join(stats.services) or "the services behind it"
+        out.append(
+            Finding(
+                detector="cause_based",
+                rule=name,
+                instances=stats.instances,
+                summary=(
+                    f"Pages on {', '.join(causes)} ({stats.pages} pages) and matched none of the "
+                    f"{len(analysis.dataset.incidents)} incidents in the window."
+                ),
+                fix=(
+                    f"Page on what users feel instead: an SLO burn-rate alert on the error ratio or "
+                    f"latency of {services}. Keep this rule as a ticket or a dashboard signal for "
+                    "diagnosis."
+                ),
+                confidence=stats.confidence,
+                evidence={
+                    "cause_metrics": causes,
+                    "pages": stats.pages,
+                    "incidents_in_window": len(analysis.dataset.incidents),
                 },
             )
         )

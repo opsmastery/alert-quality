@@ -16,10 +16,10 @@ rules:
     not_findings: [never_actioned, flapping]
     note: misses the checkout incidents without a latency signal (about 3 in 10)
   CPUHigh:
-    findings: [never_actioned, flapping]
+    findings: [never_actioned, flapping, cause_based]
     any_of: [self_resolving, threshold_in_normal_range]
   DiskLatencyHigh:
-    findings: [flapping]
+    findings: [flapping, cause_based]
   KubePodCrashLooping:
     findings: [duplicate]
   KubePodRestartsHigh:

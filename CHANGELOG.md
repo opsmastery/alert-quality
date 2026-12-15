@@ -18,3 +18,4 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - `aqa demo` on synthetic lab cases.
 - Alerts per incident in the team roll-up, and the number of alerts per incident in the coverage table (AQA-207).
 - Fires-during-maintenance detector over silences and a new `maintenance` evidence kind, with a suggested `time_intervals` entry for recurring windows; silent-rule detector for 90+ day windows, never proposing removal (AQA-204).
+- Wrong-severity detector (night pages answered only in the morning) and cause-based paging detector (CPU, memory, disk and similar rules that matched no incident), with metric names read from the rule expression (AQA-202).

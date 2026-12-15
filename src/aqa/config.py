@@ -40,6 +40,19 @@ DEFAULTS: dict[str, Any] = {
         "page_match": {"within": "5m"},
         "maintenance": {"min_firings": 3, "min_share": 0.2},
         "silent_rule": {"min_days": 90},
+        "wrong_severity": {"min_night_pages": 5, "min_share": 0.8},
+        "cause_based": {
+            "min_pages": 5,
+            "metric_patterns": [
+                "cpu",
+                "memory",
+                "node_load",
+                "node_disk",
+                "filesystem",
+                "inode",
+                "swap",
+            ],
+        },
     },
     "backtest": {
         "lead_time": "15m",

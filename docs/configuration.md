@@ -49,6 +49,8 @@ All sources are read-only. Configure the ones you have.
 | `detectors.page_match.within` | `5m` (how far a page may be from its firing) |
 | `detectors.maintenance.min_firings`, `.min_share` | `3`, `0.2` |
 | `detectors.silent_rule.min_days` | `90`: shorter windows skip the detector and say so in the report |
+| `detectors.wrong_severity.min_night_pages`, `.min_share` | `5`, `0.8` |
+| `detectors.cause_based.min_pages`, `.metric_patterns` | `5`; regexes matched against the rule's metric names: `cpu`, `memory`, `node_load`, `node_disk`, `filesystem`, `inode`, `swap` |
 
 ## Backtest
 

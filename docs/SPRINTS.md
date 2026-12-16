@@ -42,3 +42,7 @@ Task IDs use the `AQA-` prefix. The MVP acceptance criteria come from the spec.
 - [x] AQA-214 Join: match pages only against firings that started near them
 - [x] AQA-215 Drafts: escape service names in signal queries
 - [x] AQA-216 `propose --apply`: apply a proposal that has only inhibitions
+
+## Release
+
+- [x] AQA-217 Release candidate v0.1.0-rc.1: changelog section, install from the tag, local CI in CONTRIBUTING

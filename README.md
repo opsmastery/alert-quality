@@ -27,6 +27,14 @@ The demo runs the full pipeline on synthetic data built from the lab cases: a fl
 
 ## Use it on your own alerts
 
+Install the release candidate from its tag (Python 3.10 or later):
+
+```bash
+uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.1"
+```
+
+Then:
+
 ```bash
 aqa init                       # writes a commented aqa.yaml
 $EDITOR aqa.yaml               # point it at Prometheus, PagerDuty, your rule files

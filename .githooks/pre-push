@@ -1,0 +1,8 @@
+#!/bin/sh
+# pre-push: run the local CI (scripts/ci.sh). Skip once with `git push --no-verify` or SKIP_LOCAL_CI=1.
+[ -z "${SKIP_LOCAL_CI:-}" ] || exit 0
+pushes=false
+while read -r _l local_sha _r _s; do case "$local_sha" in *[!0]*) pushes=true ;; esac; done
+$pushes || exit 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_PREFIX
+exec "$(git rev-parse --show-toplevel)/scripts/ci.sh"

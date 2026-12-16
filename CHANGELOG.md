@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.1.0-rc.1] - 2026-12-16
+
+First release candidate.
+
 ### Added
 
 - `aqa init`, `check`, `ingest`, `report`, `propose`, `demo` and `version`.
@@ -34,3 +38,6 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Matching pages to firings compared every page with every firing of its rule, so a noisy rule with 20,000 pages and 20,000 firings took minutes. Each page now looks only at firings that started within `detectors.page_match.within` of it, with the same results (AQA-214).
 - Service names were put into signal queries unescaped, so a name with a quote ended the label matcher and the rest was read as PromQL. They are now escaped for a double-quoted PromQL string (AQA-215).
 - `aqa propose --apply` refused a proposal with inhibitions but no rule edits ("no rule file changes to apply"), although it writes inhibitions too. It now applies it, and refuses only a proposal with nothing in it (AQA-216).
+
+[Unreleased]: https://github.com/opsmastery/alert-quality/compare/v0.1.0-rc.1...HEAD
+[0.1.0-rc.1]: https://github.com/opsmastery/alert-quality/releases/tag/v0.1.0-rc.1

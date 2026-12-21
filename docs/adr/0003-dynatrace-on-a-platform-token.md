@@ -33,6 +33,15 @@ Sources for the "docs only" rows: Dynatrace's Semantic Dictionary (Davis model),
 5. **Every DQL request sets a scan limit and a record limit**, and a Grail answer with a notification (a partial result) fails the run. The scanned bytes of each query are reported.
 6. **aqa cannot fetch the data behind a DQL detector** the way it fetches a Prometheus range: there is no backtest for these rules until that exists. They are graded on firing history only.
 
+## What comes from tvt, and what does not
+
+tvt owns the Dynatrace usage evidence: which signals a detector reads, who else reads them and what they cost. aqa does not collect any of that from the tenant. Checked on Dec 20, 2026:
+
+- `tvt usage --source dynatrace` writes one kind of row, a dashboard and when it was last opened. It writes no row for an anomaly detector, on purpose: the query log shows a detector's evaluations, and an evaluation is not a use. Nothing in that file helps grade an alert.
+- `tvt export`, the usage graph as a versioned file, is on tvt's roadmap and not released.
+
+So there is no tvt file for aqa to read yet. The reader comes with `tvt export` (AQA-205 and AQA-222). Until then a test (`test_the_source_stays_at_two_reads`) fails if `ingest/dynatrace.py` requests anything beyond detector settings and the two Davis tables.
+
 ## Consequences
 
 - A tenant that still has classic apps and metric events (`builtin:anomaly-detection.metric-events`) is not covered. That needs a capture from such a tenant.

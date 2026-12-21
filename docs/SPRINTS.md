@@ -37,7 +37,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 
 - [x] AQA-218 Tenant spike and fixtures: record which read scopes a platform token needs for problems and for Davis anomaly detector settings (`builtin:davis.anomaly-detectors`, DQL in `analyzer.input`), capture and scrub the responses, and add a check that fails on an unscrubbed fixture. Anything the tenant cannot show is built from the documented shape and marked unverified
 - [x] AQA-219 Definitions: `ingest/dynatrace.py` reads anomaly detectors into the rule model (name, owner if any, query text, thresholds where they exist)
-- [ ] AQA-220 Firing history: problems with start, end, severity, affected entity and the detector that raised them, as firings. Read-only, any source error fails the run
+- [x] AQA-220 Firing history: problems with start, end, severity, affected entity and the detector that raised them, as firings. Read-only, any source error fails the run
 - [ ] AQA-221 Authorless detection: Davis built-in problems, which no person wrote a rule for, listed as their own class with firing and actioned counts and no invented owner
 - [ ] AQA-222 Shared evidence: read `tvt usage --source dynatrace` or `tvt export` output from a file where tvt already exports what aqa needs, so `dynatrace.py` stays at the two reads above
 - [ ] AQA-223 Honest limits: a detector whose metric data aqa cannot fetch (DQL-defined detectors) is reported as "analysed for noise only", with the reason, and gets no backtest or threshold proposal

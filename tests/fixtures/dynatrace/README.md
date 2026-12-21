@@ -18,4 +18,4 @@ The files come from a platform-only SaaS trial tenant, captured Dec 20, 2026 wit
 
 One hand edit after scrubbing: `platform/bucket_definitions.json` keeps the three Davis event buckets out of 32.
 
-The tenant has never raised a Davis problem or event. No file here shows what a problem record looks like. Fixtures for problems are written from Dynatrace's documented field list and are marked unverified where they are added.
+The tenant has never raised a Davis problem or event, so no captured file shows what a problem record looks like. The problem and event records in `unverified/` are hand-written from Dynatrace's documented field list. Its README lists what they assume.

@@ -1,0 +1,197 @@
+{
+ "state": "SUCCEEDED",
+ "progress": 100,
+ "result": {
+  "records": [
+   {
+    "timestamp": "2026-11-02T10:12:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1001_1793491200000V2",
+    "display_id": "P-261101",
+    "event.name": "tvt seed: checkout errors high",
+    "event.description": "tvt seed: checkout errors high",
+    "event.category": "CUSTOM_ALERT",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-02T10:00:00.000000000Z",
+    "event.end": "2026-11-02T10:12:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-1"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [],
+    "maintenance.is_under_maintenance": false
+   },
+   {
+    "timestamp": "2026-11-03T10:04:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1002_1793491200000V2",
+    "display_id": "P-261102",
+    "event.name": "tvt seed: checkout errors high",
+    "event.description": "tvt seed: checkout errors high",
+    "event.category": "CUSTOM_ALERT",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-03T10:00:00.000000000Z",
+    "event.end": "2026-11-03T10:04:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-2",
+     "ev-2b"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [],
+    "maintenance.is_under_maintenance": false
+   },
+   {
+    "timestamp": "2026-11-03T14:30:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1003_1793491200000V2",
+    "display_id": "P-261103",
+    "event.name": "Response time degradation",
+    "event.description": "Response time degradation",
+    "event.category": "SLOWDOWN",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-03T14:00:00.000000000Z",
+    "event.end": "2026-11-03T14:30:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-3"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [
+     {
+      "id": "SERVICE-0000000000000001",
+      "type": "SERVICE",
+      "name": "checkout"
+     }
+    ],
+    "maintenance.is_under_maintenance": false,
+    "event.severity": 3,
+    "dt.davis.impact_level": "Services"
+   },
+   {
+    "timestamp": "2026-11-04T02:20:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1004_1793491200000V2",
+    "display_id": "P-261104",
+    "event.name": "Response time degradation",
+    "event.description": "Response time degradation",
+    "event.category": "SLOWDOWN",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-04T02:00:00.000000000Z",
+    "event.end": "2026-11-04T02:20:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-4"
+    ],
+    "dt.davis.is_duplicate": true,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [
+     {
+      "id": "SERVICE-0000000000000001",
+      "type": "SERVICE",
+      "name": "checkout"
+     }
+    ],
+    "maintenance.is_under_maintenance": false,
+    "event.severity": 3
+   },
+   {
+    "timestamp": "2026-11-04T09:45:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1005_1793491200000V2",
+    "display_id": "P-261105",
+    "event.name": "CPU saturation",
+    "event.description": "CPU saturation",
+    "event.category": "RESOURCE_CONTENTION",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-04T09:00:00.000000000Z",
+    "event.end": "2026-11-04T09:45:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-5"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [
+     "HOST-0000000000000001"
+    ],
+    "affected_entity_types": [
+     "dt.entity.host"
+    ],
+    "smartscape.affected_entities": null,
+    "maintenance.is_under_maintenance": true,
+    "dt.davis.mute.status": "MUTED"
+   },
+   {
+    "timestamp": "2026-11-07T23:50:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1006_1793491200000V2",
+    "display_id": "P-261106",
+    "event.name": "tvt seed: checkout errors high",
+    "event.description": "tvt seed: checkout errors high",
+    "event.category": "CUSTOM_ALERT",
+    "event.status": "ACTIVE",
+    "event.start": "2026-11-07T23:50:00.000000000Z",
+    "event.end": null,
+    "dt.davis.event_ids": [
+     "ev-6"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [],
+    "maintenance.is_under_maintenance": false
+   },
+   {
+    "timestamp": "2026-11-05T03:10:00.000000000Z",
+    "event.kind": "DAVIS_PROBLEM",
+    "event.id": "-1007_1793491200000V2",
+    "display_id": "P-261107",
+    "event.name": "Response time degradation",
+    "event.description": "Response time degradation",
+    "event.category": "SLOWDOWN",
+    "event.status": "CLOSED",
+    "event.start": "2026-11-05T03:00:00.000000000Z",
+    "event.end": "2026-11-05T03:10:00.000000000Z",
+    "dt.davis.event_ids": [
+     "ev-7"
+    ],
+    "dt.davis.is_duplicate": false,
+    "affected_entity_ids": [],
+    "affected_entity_types": [],
+    "smartscape.affected_entities": [
+     {
+      "id": "SERVICE-0000000000000001",
+      "type": "SERVICE",
+      "name": "checkout"
+     }
+    ],
+    "maintenance.is_under_maintenance": false,
+    "event.severity": 3
+   }
+  ],
+  "types": [],
+  "metadata": {
+   "grail": {
+    "analysisTimeframe": {
+     "end": "2026-11-08T00:00:00.000000000Z",
+     "start": "2026-11-01T00:00:00.000000000Z"
+    },
+    "canonicalQuery": "fetch dt.davis.problems | sort event.start asc, event.id asc | limit 1000",
+    "dqlVersion": "V1_0",
+    "executionTimeMilliseconds": 20,
+    "locale": "und",
+    "notifications": [],
+    "query": "fetch dt.davis.problems | sort event.start asc, event.id asc | limit 1000",
+    "queryId": "00000000-0000-4000-8000-000000000101",
+    "sampled": false,
+    "scannedBytes": 0,
+    "scannedDataPoints": 0,
+    "scannedRecords": 7,
+    "timezone": "Z"
+   }
+  }
+ }
+}

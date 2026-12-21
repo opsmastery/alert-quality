@@ -13,7 +13,7 @@ from ..config import Config, ConfigError
 from ..store import Store
 from ..timeutil import UTC, iso, parse_duration, parse_time
 from .alertmanager import ingest_silences, read_webhook_archive
-from .dynatrace import DynatraceClient, read_detectors
+from .dynatrace import DynatraceClient, read_detectors, read_problems
 from .files import read_evidence, read_incidents_csv
 from .grafana_oncall import GrafanaOnCallClient, ingest_grafana_oncall
 from .http import SourceError
@@ -162,11 +162,19 @@ def run_ingest(
 
     dt_conf = sources_conf.get("dynatrace")
     if dt_conf is not None or dynatrace is not None:
-        dynatrace = dynatrace or DynatraceClient.from_config(dt_conf or {})
-        detectors = read_detectors(dt_conf or {}, client=dynatrace)
+        dt_conf = dt_conf or {}
+        dynatrace = dynatrace or DynatraceClient.from_config(dt_conf)
+        detectors = read_detectors(dt_conf, client=dynatrace)
         store.add_remote_rules(detectors)
         summary.sources.append("dynatrace_detectors")
         summary.counts["remote_rules"] = len(detectors)
+        if dt_conf.get("problems", True):
+            problems = read_problems(dt_conf, window_start, window_end, detectors, client=dynatrace)
+            store.add_firings(problems)
+            summary.sources.append("dynatrace_problems")
+            summary.counts["firings"] = summary.counts.get("firings", 0) + len(problems)
+            summary.counts["dynatrace_queries"] = dynatrace.log.queries
+            summary.counts["dynatrace_scanned_bytes"] = dynatrace.log.scanned_bytes
 
     if not summary.sources:
         raise ConfigError("no sources configured: set at least one under `sources:` in aqa.yaml")

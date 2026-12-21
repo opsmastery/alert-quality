@@ -13,11 +13,16 @@ from aqa.config import ConfigError, load_config
 from aqa.ingest import run_ingest
 from aqa.ingest.dynatrace import (
     DETECTOR_SCHEMA,
+    EVENTS_QUERY,
+    PROBLEMS_QUERY,
+    QUERY_EXECUTE,
+    QUERY_POLL,
     SETTINGS_OBJECTS,
     DynatraceClient,
     base_url,
     detector_rule,
     read_detectors,
+    read_problems,
 )
 from aqa.ingest.http import SourceError
 from aqa.store import Store
@@ -36,9 +41,41 @@ def _q(url):
     return parse_qs(urlparse(url).query)
 
 
+class DtTransport(FakeTransport):
+    """FakeTransport that also takes a POST body, and records method and body per call."""
+
+    def __init__(self, routes):
+        super().__init__(routes)
+        self.requests: list[tuple[str, str, dict | None]] = []
+
+    def __call__(self, url, headers, timeout, body=None):
+        payload = json.loads(body) if body is not None else None
+        self.requests.append(("GET" if body is None else "POST", urlparse(url).path, payload))
+        for prefix, handler in self.routes:
+            if prefix in url:
+                result = handler(url, payload) if callable(handler) else handler
+                self.calls.append((url, headers))
+                if isinstance(result, tuple):
+                    return result
+                return 200, json.dumps(result).encode()
+        return 404, b"not found"
+
+
 def _client(routes):
-    transport = FakeTransport(routes)
-    return DynatraceClient(BASE, "token-for-tests", transport=transport), transport
+    routes = [
+        (prefix, (lambda url, payload, h=handler: h(url)) if callable(handler) else handler)
+        for prefix, handler in routes
+    ]
+    transport = DtTransport(routes)
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    return client, transport
+
+
+def _query_client(answer, extra=()):
+    """A client whose ``query:execute`` is answered by ``answer(payload)``."""
+    transport = DtTransport([(QUERY_EXECUTE, lambda url, payload: answer(payload)), *extra])
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    return client, transport
 
 
 DETECTORS = fixture("platform/settings_davis_anomaly_detectors.json")
@@ -181,12 +218,17 @@ def test_base_url_and_credentials_come_from_the_environment(monkeypatch):
 
 
 def test_ingest_stores_detectors_and_loads_them_back(tmp_path):
-    client, _ = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    client, _ = _client(
+        [
+            (SETTINGS_OBJECTS, DETECTORS),
+            (QUERY_EXECUTE, fixture("query/davis_problems_result.json")),
+        ]
+    )
     cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
     with Store(tmp_path / "a.duckdb") as store:
         summary = run_ingest(cfg, store, T0, END, dynatrace=client)
         ds = store.load()
-        assert summary.sources == ["dynatrace_detectors"]
+        assert summary.sources == ["dynatrace_detectors", "dynatrace_problems"]
         assert summary.counts["remote_rules"] == 1
         assert ds.remote_rules == read_detectors({}, client=client)
         # A second ingest replaces the first: no duplicates.
@@ -212,3 +254,249 @@ def test_config_knows_the_dynatrace_source(tmp_path):
     path.write_text("sources:\n  dynatrase: {}\n")
     with pytest.raises(ConfigError, match="unknown source"):
         load_config(path)
+
+
+# ---- problems (AQA-220) ---------------------------------------------------------------------
+# No tenant has returned a problem record: these run on hand-written fixtures that follow the
+# documented fields. See tests/fixtures/dynatrace/unverified/README.md.
+PROBLEMS = fixture("unverified/davis_problems_result.json")
+EVENTS = fixture("unverified/davis_events_result.json")
+EMPTY = fixture("query/davis_problems_result.json")  # captured: a real answer with no records
+SEED = "tvt seed: checkout errors high"
+
+
+def _by_table(payload):
+    return PROBLEMS if "dt.davis.problems" in payload["query"] else EVENTS
+
+
+def _rules():
+    client, _ = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    return read_detectors({}, client=client)
+
+
+def test_problems_become_firings_tied_to_their_detector():
+    client, transport = _query_client(_by_table)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    assert [(f.rule, f.labels["problem"]) for f in firings] == [
+        (SEED, "P-261101"),
+        (SEED, "P-261102"),
+        ("Response time degradation", "P-261103"),
+        ("CPU saturation", "P-261105"),
+        ("Response time degradation", "P-261107"),
+        (SEED, "P-261106"),
+    ]  # P-261104 is a duplicate merged into another problem
+    assert all(f.source == "dynatrace" for f in firings)
+
+    first = firings[0]
+    assert first.start == T0 + timedelta(days=1, hours=10)
+    assert first.end == first.start + timedelta(minutes=12)
+    assert first.labels["detector_link"] == "event"
+    assert first.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
+    assert first.labels["category"] == "CUSTOM_ALERT" and first.severity == ""
+    assert "entity" not in first.labels  # a detector on a split timeseries names no entity
+    # The same detector with no entity is one instance: flapping is counted across problems.
+    assert firings[1].fingerprint == first.fingerprint == firings[5].fingerprint
+
+    active = firings[5]
+    assert active.labels["problem"] == "P-261106" and active.end is None
+
+    slow = firings[2]
+    assert slow.labels["detector_link"] == "none" and "dynatrace_object_id" not in slow.labels
+    assert slow.severity == "3" and slow.service == "checkout"
+    assert slow.labels["entity"] == "SERVICE-0000000000000001"
+    assert slow.labels["entity_type"] == "SERVICE"
+    assert slow.fingerprint == firings[4].fingerprint != first.fingerprint
+
+    cpu = firings[3]
+    assert cpu.labels["entity"] == "HOST-0000000000000001"  # from the deprecated ID list
+    assert cpu.labels["entity_type"] == "dt.entity.host"
+    assert cpu.labels["muted"] == "true" and cpu.labels["maintenance"] == "true"
+    assert "muted" not in first.labels
+
+    # Read only: two POSTs, both to query:execute, each with a time frame and both limits.
+    assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
+    for (_, _, payload), dql in zip(
+        transport.requests, (PROBLEMS_QUERY, EVENTS_QUERY), strict=True
+    ):
+        assert payload["query"] == f"{dql} | limit 1000"
+        assert payload["defaultTimeframeStart"] == "2026-11-01T00:00:00Z"
+        assert payload["defaultTimeframeEnd"] == "2026-11-08T00:00:00Z"
+        assert payload["maxResultRecords"] == 1000 and payload["defaultScanLimitGbytes"] == 1
+    _, headers = transport.calls[0]
+    assert headers["dt-client-context"] == "aqa" and headers["X-Source"] == "aqa"
+    assert headers["Content-Type"] == "application/json"
+    assert client.log.queries == 2 and client.log.scanned_bytes == 0
+
+
+def test_no_problems_on_the_tenant_sends_one_query():
+    """The captured answer: an empty result is a result, and the events read is skipped."""
+    client, transport = _query_client(lambda payload: EMPTY)
+    assert read_problems({}, T0, END, _rules(), client=client) == []
+    assert len(transport.requests) == 1
+    assert client.log.by_table == {"dt.davis.problems": 0}
+
+
+def test_problem_falls_back_to_the_event_name_when_no_event_names_a_detector():
+    def answer(payload):
+        if "dt.davis.problems" in payload["query"]:
+            return PROBLEMS
+        return {**EVENTS, "result": {**EVENTS["result"], "records": []}}
+
+    client, _ = _query_client(answer)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    seed = [f for f in firings if f.rule == SEED]
+    assert len(seed) == 3 and {f.labels["detector_link"] for f in seed} == {"name"}
+    # Two detectors that set the same event name: the name proves nothing, so no link.
+    twin = _rules() + [detector_rule({**copy.deepcopy(DETECTORS["items"][0]), "objectId": "twin"})]
+    firings = read_problems({}, T0, END, twin, client=client)
+    assert {f.labels["detector_link"] for f in firings} == {"none"}
+
+
+def test_problem_from_a_deleted_detector_keeps_the_object_id_and_no_rule():
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, [], client=client)
+    first = firings[0]
+    assert first.rule == SEED and first.labels["detector_link"] == "none"
+    assert first.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
+
+
+def test_problems_outside_the_window_are_dropped():
+    client, _ = _query_client(_by_table)
+    start = T0 + timedelta(days=2, hours=12)  # after P-261101 and P-261102 closed
+    firings = read_problems({}, start, start + timedelta(days=2), _rules(), client=client)
+    assert [f.labels["problem"] for f in firings] == ["P-261103", "P-261105", "P-261107"]
+
+
+def test_a_full_page_splits_the_window_and_drops_repeats():
+    records = PROBLEMS["result"]["records"]
+    spans = []
+
+    def answer(payload):
+        if "dt.davis.events" in payload["query"]:
+            return {
+                **EVENTS,
+                "result": {**EVENTS["result"], "records": EVENTS["result"]["records"][:2]},
+            }
+        start, end = payload["defaultTimeframeStart"], payload["defaultTimeframeEnd"]
+        spans.append((start, end))
+        if (start, end) == ("2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"):
+            page = records[:3]  # exactly the limit: there may be more
+        elif start == "2026-11-01T00:00:00Z":
+            page = records[:2]
+        else:
+            page = records[1:2]  # a problem updated on both sides of the split
+        return {**PROBLEMS, "result": {**PROBLEMS["result"], "records": page}}
+
+    client, _ = _query_client(answer)
+    firings = read_problems({"record_limit": 3}, T0, END, _rules(), client=client)
+    assert [f.labels["problem"] for f in firings] == ["P-261101", "P-261102"]
+    assert spans == [
+        ("2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"),
+        ("2026-11-01T00:00:00Z", "2026-11-04T12:00:00Z"),
+        ("2026-11-04T12:00:00Z", "2026-11-08T00:00:00Z"),
+    ]
+
+
+def test_a_minute_that_fills_the_page_fails():
+    client, _ = _query_client(_by_table)
+    with pytest.raises(SourceError, match="more than 7 records in one minute"):
+        read_problems({"record_limit": 7}, T0, T0 + timedelta(minutes=1), _rules(), client=client)
+
+
+def _with_grail(**grail):
+    body = copy.deepcopy(PROBLEMS)
+    body["result"]["metadata"]["grail"].update(grail)
+    return body
+
+
+def test_a_grail_notification_fails_the_read():
+    note = {"severity": "WARNING", "notificationType": "SCAN_LIMIT_GBYTES", "message": "x"}
+    client, _ = _query_client(lambda payload: _with_grail(notifications=[note]))
+    with pytest.raises(SourceError, match="SCAN_LIMIT_GBYTES.*may be partial"):
+        read_problems({}, T0, END, [], client=client)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"state": "FAILED"}, "state FAILED"),
+        ({"state": "RUNNING"}, "state RUNNING"),  # no request token to poll with
+        ({"state": "SUCCEEDED", "result": {}}, "no records list"),
+        ((403, b'{"error":{"code":403,"message":"missing permission"}}'), "HTTP 403"),
+        ((302, b""), "HTTP 302"),
+    ],
+)
+def test_anything_but_a_complete_answer_fails(body, message):
+    client, _ = _query_client(lambda payload: body)
+    with pytest.raises(SourceError, match=message) as exc:
+        read_problems({}, T0, END, [], client=client)
+    assert "token-for-tests" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"event.id": None},
+        {"event.start": None},
+        {"event.name": ""},
+        {"event.status": "CLOSED", "event.end": None},
+    ],
+)
+def test_a_problem_missing_what_a_firing_needs_fails(change):
+    body = copy.deepcopy(PROBLEMS)
+    body["result"]["records"][0].update(change)
+    client, _ = _query_client(lambda payload: body if "problems" in payload["query"] else EVENTS)
+    with pytest.raises(SourceError, match="Dynatrace problem"):
+        read_problems({}, T0, END, [], client=client)
+
+
+def test_a_running_query_is_polled_until_it_finishes():
+    polls = []
+
+    def poll(url, payload):
+        polls.append(_q(url))
+        return {"state": "RUNNING", "requestToken": "tok"} if len(polls) < 2 else EMPTY
+
+    running = {"state": "RUNNING", "progress": 10, "requestToken": "tok"}
+    client, transport = _query_client(lambda payload: running, extra=[(QUERY_POLL, poll)])
+    assert read_problems({}, T0, END, [], client=client) == []
+    assert [m for m, _, _ in transport.requests] == ["POST", "GET", "GET"]
+    assert polls[0]["request-token"] == ["tok"]
+
+
+def test_ingest_stores_problems_and_reports_scanned_bytes(tmp_path):
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (
+                QUERY_EXECUTE,
+                lambda url, payload: (
+                    _with_grail(scannedBytes=1200) if "problems" in payload["query"] else EVENTS
+                ),
+            ),
+        ]
+    )
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        summary = run_ingest(cfg, store, T0, END, dynatrace=client)
+        ds = store.load()
+    assert summary.sources == ["dynatrace_detectors", "dynatrace_problems"]
+    assert summary.counts["firings"] == 6 and summary.counts["dynatrace_queries"] == 2
+    assert summary.counts["dynatrace_scanned_bytes"] == 1200
+    assert len(ds.firings) == 6 and {f.source for f in ds.firings} == {"dynatrace"}
+    assert ds.firings[0].labels["problem"] == "P-261101"
+
+
+def test_problems_can_be_turned_off(tmp_path):
+    client, transport = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345", "problems": False}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        summary = run_ingest(cfg, store, T0, END, dynatrace=client)
+    assert summary.sources == ["dynatrace_detectors"]
+    assert all(method == "GET" for method, _, _ in transport.requests)
+
+
+def test_the_only_post_path_in_the_source_is_query_execute():
+    source = (Path(__file__).parent.parent / "src/aqa/ingest/dynatrace.py").read_text()
+    assert source.count("post_json(") == 1 and "post_json(\n            QUERY_EXECUTE" in source

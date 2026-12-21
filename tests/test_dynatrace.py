@@ -723,3 +723,72 @@ def test_a_report_without_vendor_rules_lists_none():
     assert report["noise_only"] == [] and report["summary"]["noise_only_rules"] == 0
     assert all(r["analysis"] == "full" for r in report["rules"])
     assert "Analysed for noise only" not in render_html(report)
+
+
+# ---- docs, example config and CLI (AQA-224) -------------------------------------------------
+def test_ingest_help_has_a_source_dynatrace_line(capsys):
+    from aqa.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["ingest", "-h"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--source {dynatrace}" in text
+    assert "--source dynatrace reads anomaly detectors and problems" in text
+    assert "DT_ENVIRONMENT and DT_PLATFORM_TOKEN" in text
+
+
+def test_source_flag_runs_dynatrace_alone_without_a_config_file(tmp_path, monkeypatch, capsys):
+    from aqa import cli
+    from aqa.ingest import dynatrace as dt
+
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (QUERY_EXECUTE, lambda url, payload: _by_table(payload)),
+        ]
+    )
+    monkeypatch.setattr(dt, "no_redirect_transport", transport)
+    monkeypatch.setenv("DT_ENVIRONMENT", "abc12345")
+    monkeypatch.setenv("DT_PLATFORM_TOKEN", "token-for-tests")
+    monkeypatch.chdir(tmp_path)  # no aqa.yaml here
+    args = ["ingest", "--source", "dynatrace", "--db", "a.duckdb"]
+    args += ["--since", "2026-11-01T00:00:00Z", "--until", "2026-11-08T00:00:00Z"]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "from dynatrace_detectors, dynatrace_problems" in out
+    assert "Dynatrace: 2 DQL query(ies), 0 bytes scanned" in out
+    assert "token-for-tests" not in out
+    assert transport.calls[0][0].startswith(BASE)
+
+    # With a config, --source keeps that source's block and drops the others.
+    (tmp_path / "aqa.yaml").write_text(
+        "sources:\n  dynatrace: {problems: false}\n  pagerduty: {token_env: NOT_SET}\n"
+    )
+    assert cli.main(args) == 0
+    assert "from dynatrace_detectors\n" in capsys.readouterr().out
+
+    monkeypatch.delenv("DT_PLATFORM_TOKEN")
+    assert cli.main(args) == 1
+    assert "DT_PLATFORM_TOKEN is not set" in capsys.readouterr().err
+
+
+def test_the_example_config_and_init_sample_load(tmp_path):
+    example = Path(__file__).parent.parent / "examples" / "aqa-dynatrace.yaml"
+    cfg = load_config(example)
+    assert cfg.get("sources", "dynatrace", "token_env") == "DT_PLATFORM_TOKEN"
+    assert cfg.rule_files() == []
+    text = example.read_text()
+    assert "dt0" not in text  # no token, not even a fake one
+
+    from aqa.config import SAMPLE_CONFIG
+
+    assert "# dynatrace:" in SAMPLE_CONFIG
+    (tmp_path / "aqa.yaml").write_text(
+        SAMPLE_CONFIG.replace("  # dynatrace:", "  dynatrace:").replace(
+            "  #   token_env: DT_PLATFORM_TOKEN", "    token_env: DT_PLATFORM_TOKEN"
+        )
+    )
+    assert (
+        load_config(tmp_path / "aqa.yaml").get("sources", "dynatrace", "token_env")
+        == "DT_PLATFORM_TOKEN"
+    )

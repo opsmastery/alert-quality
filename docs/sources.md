@@ -1,4 +1,4 @@
-# Paging and incident sources
+# Alert, paging and incident sources
 
 aqa reads every source read-only. Every request carries the aqa source tag (`X-Source` and the aqa user agent). If a source fails, the whole ingest fails: aqa never analyzes half the data.
 
@@ -9,6 +9,7 @@ aqa reads every source read-only. Every request carries the aqa source tag (`X-S
 | Grafana OnCall / Grafana IRM | Pages (alert groups), acks, resolves, optional resolution notes | `grafana_oncall` |
 | incident.io | Incident records for coverage and missed incidents | `incident_io` |
 | CSV | Incident records | `incidents_csv` |
+| Dynatrace | Alert definitions (anomaly detectors) and firings (problems) | `dynatrace` |
 
 You can configure several paging sources at once, for example during a migration. Pages from all of them are joined to firings the same way.
 
@@ -62,9 +63,53 @@ sources:
 - Timestamp and custom field names are set per account in incident.io. Set them to your names. The start falls back to `created_at` and `detected` falls back to `created_at`. With no end timestamp, the incident has no end.
 - Incidents from incident.io and the CSV are combined.
 
+## Dynatrace
+
+```yaml
+sources:
+  dynatrace:
+    # environment: abc12345             # or the DT_ENVIRONMENT variable
+    token_env: DT_PLATFORM_TOKEN        # a platform token, read from the environment
+    # problems: false                   # detectors only: sends no DQL query
+    # record_limit: 1000                # records per DQL request
+    # scan_limit_gib: 1                 # Grail scan limit per DQL request
+```
+
+`aqa ingest --source dynatrace` runs this source alone, from `DT_ENVIRONMENT` and `DT_PLATFORM_TOKEN`, with or without an `aqa.yaml`. A full example is in [`examples/aqa-dynatrace.yaml`](../examples/aqa-dynatrace.yaml).
+
+Dynatrace is an alert source, not a paging source: it gives aqa rules and firings. Add PagerDuty, Opsgenie or Grafana OnCall to know whether anyone acted. Without one, every problem counts as a page and actioned counts are unknown.
+
+### Two reads
+
+| Read | Request | Token scopes |
+| --- | --- | --- |
+| Definitions | `GET /platform/classic/environment-api/v2/settings/objects` for schema `builtin:davis.anomaly-detectors`, 500 at a time, following `nextPageKey` | `settings:objects:read`, `settings:schemas:read` |
+| Firing history | `POST /platform/storage/query/v1/query:execute` with `fetch dt.davis.problems`, then `fetch dt.davis.events` for the detector behind each problem | `storage:events:read`, `storage:buckets:read` (from Dynatrace's docs, see below) |
+
+- **Read-only.** The one POST starts a query. aqa has no request that writes a settings object, closes a problem or adds a comment. The token is sent only to `https://<environment>.apps.dynatrace.com`, and a redirect is refused.
+- **Cost.** Reading settings is free. Dynatrace lists Davis problems and events as included events, with queries included, and both queries scanned 0 bytes on the test tenant. Every DQL request still sets a scan limit and a record limit, and `aqa ingest` prints the number of queries and the bytes they scanned.
+- **Fail closed.** A query that does not finish as `SUCCEEDED`, a Grail notification (a scan limit means a partial answer), a missing scope or any HTTP error fails the whole ingest. A request that fills its record limit is split into two half windows and read again.
+- **What a detector gives:** the title as the rule name, the DQL query, the analyzer, and for a static threshold detector the threshold, the condition and the violating, sliding window and de-alerting sample counts. Other analyzers keep their inputs as text and get no threshold.
+- **Owner.** aqa records an owner only if Dynatrace returns one on the settings object. The `author` is who created the detector and is kept as that. Neither is used as a team: set teams in your paging tool or policy.
+- **What a problem gives:** start, end (none while it is active), `severity` (`event.severity`, 1 to 5, when Dynatrace sets one), `category`, the affected entity (`entity`, `entity_type`, and `service` for a service entity), the display ID, and how the detector was found (`detector_link`: `event`, `name` or `none`). Duplicate problems are skipped.
+- **Authorless detection.** A problem that no settings object raised comes from Dynatrace's built-in detection. Nobody wrote a rule for it. It is listed in its own section of the report with firings, pages and actioned counts, and no owner. See [metrics.md](metrics.md).
+- **Analysed for noise only.** aqa cannot fetch the data behind a DQL query, so Dynatrace rules get no backtest and no threshold proposal, and `aqa propose` writes nothing for them. The report lists each one with the reason. See [limits.md](limits.md).
+
+### What is verified and what is not
+
+Recorded from a platform-only SaaS trial tenant on Dec 20, 2026 ([ADR 0003](adr/0003-dynatrace-on-a-platform-token.md)), with scrubbed responses in `tests/fixtures/dynatrace/`:
+
+- Verified: the detector read, its fields for a static threshold detector, that a platform token gets a 403 from the classic Problems API, and that both DQL requests are accepted and run.
+- Not verified: everything about problem records. That tenant has never raised a problem, so the problems reader follows Dynatrace's documented field list and its tests run on hand-written records (`tests/fixtures/dynatrace/unverified/`). The DQL scopes are from the docs too. Check `detector_link` and the authorless list on a first real run.
+- Not covered: tenants that still use classic metric events (`builtin:anomaly-detection.metric-events`), Dynatrace Managed, and classic access tokens.
+
+### What aqa does not read
+
+Which signals a detector depends on, who else reads them and what they cost is tvt's evidence (`tvt scan --source dynatrace`). aqa does not collect it from the tenant. It will read it from `tvt export` when tvt ships that file. `tvt usage --source dynatrace` holds dashboard views only, which say nothing about alerts.
+
 ## How these were tested
 
-Each source is tested against fake transports built from the response samples in the vendor's API reference. As of this release, none has been run against a live account. Two details aren't spelled out in the vendor docs and are worth checking on a first real run:
+Opsgenie, Grafana OnCall and incident.io are tested against fake transports built from the response samples in the vendor's API reference. As of this release, none of the three has been run against a live account. Dynatrace is tested from recorded responses, as described above. Two details aren't spelled out in the vendor docs and are worth checking on a first real run:
 
 - Opsgenie: the docs list `>=` and `<` for search fields and epoch milliseconds for `createdAt`, but give no `createdAt` range example. The docs also don't define the unit of `report.ackTime`. aqa reads it as milliseconds after creation, and reads a value that looks like an epoch timestamp as one.
 - Grafana OnCall: alert group labels aren't part of the documented response, so aqa reads them from the last alert's payload.

@@ -7,6 +7,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 ### Added
 
 - Dynatrace source groundwork: recorded and scrubbed responses from a platform-only tenant, a capture script, a scrubber with a check the test suite runs, and ADR 0003 on what a read-only platform token can read (AQA-218).
+- Dynatrace anomaly detectors (`builtin:davis.anomaly-detectors`) read as alert definitions with `sources.dynatrace`: name, DQL query text, threshold and sample counts where the detector has them, author, and an owner only when Dynatrace returns one. Read-only, with a platform token. They are stored with the analysis; the report does not use them yet (AQA-219).
 
 ## [0.1.0-rc.1] - 2026-12-16
 

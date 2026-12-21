@@ -111,6 +111,7 @@ KNOWN_SOURCES = {
     "opsgenie",
     "grafana_oncall",
     "incident_io",
+    "dynatrace",
     "incidents_csv",
     "evidence",
 }

@@ -26,7 +26,7 @@ from aqa.ingest.dynatrace import (
     read_problems,
 )
 from aqa.ingest.http import SourceError
-from aqa.models import Page
+from aqa.models import Firing, Page
 from aqa.pipeline import run
 from aqa.report import render_html
 from aqa.store import Dataset, Store
@@ -630,3 +630,96 @@ def test_the_source_stays_at_two_reads(tmp_path):
     paths = set(re.findall(r'"(/platform/[^"]+)"', source))
     assert paths == {SETTINGS_OBJECTS, QUERY_EXECUTE, QUERY_POLL}
     assert set(re.findall(r"fetch ([a-z_.]+)", source)) == {"dt.davis.problems", "dt.davis.events"}
+
+
+# ---- honest limits (AQA-223) ----------------------------------------------------------------
+def _short_firings(rule, n, offset_min=0, **labels):
+    """``n`` firings two hours apart that each clear in two minutes: the self-resolving shape."""
+    labels = {"alertname": rule, **labels}
+    out = []
+    for i in range(n):
+        start = T0 + timedelta(hours=2 * i + 1, minutes=offset_min)
+        out.append(
+            Firing(rule, f"fp-{rule}", labels, start, start + timedelta(minutes=2), "dynatrace")
+        )
+    return out
+
+
+def test_a_dql_detector_is_analysed_for_noise_only_and_gets_no_proposal():
+    seed = _rules()[0]
+    adaptive = detector_rule(
+        _detector(
+            7,
+            inputs={
+                "query": "timeseries avg(dt.host.cpu.usage)",
+                "numberOfSignalFluctuations": "1",
+            },
+        )
+    )
+    firings = _short_firings(SEED, 8, dynatrace_object_id=seed.object_id)
+    firings += _short_firings("PromRule", 8, offset_min=37, team="db")
+    ds = Dataset(
+        T0,
+        END,
+        ["dynatrace_detectors", "dynatrace_problems"],
+        firings=firings,
+        remote_rules=[seed, adaptive],
+    )
+    report = run(ds, make_config())
+
+    by_rule = {r["rule"]: r for r in report["rules"]}
+    assert by_rule[SEED]["analysis"] == "noise_only"
+    assert by_rule[SEED]["definition"]["threshold"] == 1000.0
+    assert by_rule[SEED]["definition"]["query"].startswith("timeseries sum(")
+    assert by_rule[SEED]["definition"]["owner"] is None
+    assert by_rule["PromRule"]["analysis"] == "full" and by_rule["PromRule"]["definition"] is None
+
+    listed = {n["rule"]: n for n in report["noise_only"]}
+    assert set(listed) == {SEED, "detector 007"}
+    assert "defined in DQL" in listed[SEED]["reason"]
+    assert "cannot fetch the data behind a DQL query" in listed[SEED]["reason"]
+    assert "no backtest and no threshold proposal" in listed[SEED]["reason"]
+    assert listed[SEED]["firings"] == 8
+    # A detector that never fired is still listed, with what aqa could read of it.
+    assert listed["detector 007"]["firings"] == 0
+    assert "no fixed threshold" in listed["detector 007"]["reason"]
+    assert report["summary"]["noise_only_rules"] == 2
+    assert any("2 rule(s) analysed for noise only" in note for note in report["notes"])
+
+    # The noise is still measured and reported: only the proposal is withheld.
+    findings = [f for f in report["findings"] if f["rule"] == SEED]
+    assert [f["detector"] for f in findings] == ["self_resolving"]
+    assert findings[0]["change"] is None and findings[0]["backtest"] is None
+    assert "Analysed for noise only: no change is proposed." in findings[0]["fix"]
+    assert "cannot fetch the data behind a DQL query" in findings[0]["fix"]
+    assert "Not backtested" not in findings[0]["fix"]  # one reason, the true one
+    prom = next(f for f in report["findings"] if f["rule"] == "PromRule")
+    assert "Analysed for noise only" not in prom["fix"]
+    assert report["backtests"] == {}
+
+    html = render_html(report)
+    assert "<h2>Analysed for noise only</h2>" in html and "ABOVE 1000" in html
+
+
+def test_authorless_and_deleted_detectors_are_noise_only_with_their_own_reason():
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, [], client=client)  # no detector on the tenant
+    ds = Dataset(T0, END, ["dynatrace_detectors", "dynatrace_problems"], firings=firings)
+    report = run(ds, make_config())
+    listed = {n["rule"]: n for n in report["noise_only"]}
+    assert "no longer on the tenant" in listed[SEED]["reason"]
+    assert listed[SEED]["definition"] is None
+    assert "Built-in detection with no rule behind it" in listed["CPU saturation"]["reason"]
+    # The authorless finding keeps its own fix text.
+    authorless = [f for f in report["findings"] if f["detector"] == "authorless_detection"]
+    assert authorless and all("Analysed for noise only" not in f["fix"] for f in authorless)
+
+
+def test_a_report_without_vendor_rules_lists_none():
+    ds = Dataset(
+        T0, END, ["alertmanager_archive"], firings=_short_firings("PromRule", 8, team="db")
+    )
+    report = run(ds, make_config())
+    assert report["noise_only"] == [] and report["summary"]["noise_only_rules"] == 0
+    assert all(r["analysis"] == "full" for r in report["rules"])
+    assert "Analysed for noise only" not in render_html(report)

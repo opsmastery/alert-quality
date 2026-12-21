@@ -25,7 +25,10 @@ from aqa.ingest.dynatrace import (
     read_problems,
 )
 from aqa.ingest.http import SourceError
-from aqa.store import Store
+from aqa.models import Page
+from aqa.pipeline import run
+from aqa.report import render_html
+from aqa.store import Dataset, Store
 from aqa.timeutil import UTC
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dynatrace"
@@ -302,6 +305,8 @@ def test_problems_become_firings_tied_to_their_detector():
 
     slow = firings[2]
     assert slow.labels["detector_link"] == "none" and "dynatrace_object_id" not in slow.labels
+    assert slow.labels["detection_class"] == "authorless"
+    assert "detection_class" not in first.labels
     assert slow.severity == "3" and slow.service == "checkout"
     assert slow.labels["entity"] == "SERVICE-0000000000000001"
     assert slow.labels["entity_type"] == "SERVICE"
@@ -357,6 +362,7 @@ def test_problem_from_a_deleted_detector_keeps_the_object_id_and_no_rule():
     firings = read_problems({}, T0, END, [], client=client)
     first = firings[0]
     assert first.rule == SEED and first.labels["detector_link"] == "none"
+    assert "detection_class" not in first.labels  # a person wrote it, then deleted it
     assert first.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
 
 
@@ -500,3 +506,92 @@ def test_problems_can_be_turned_off(tmp_path):
 def test_the_only_post_path_in_the_source_is_query_execute():
     source = (Path(__file__).parent.parent / "src/aqa/ingest/dynatrace.py").read_text()
     assert source.count("post_json(") == 1 and "post_json(\n            QUERY_EXECUTE" in source
+
+
+# ---- authorless detection (AQA-221) ---------------------------------------------------------
+def _dataset(pages=(), sources=("dynatrace_detectors", "dynatrace_problems")):
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    return Dataset(
+        T0, END, list(sources), firings=firings, pages=list(pages), remote_rules=_rules()
+    )
+
+
+def test_davis_built_in_problems_are_listed_as_authorless_with_no_owner():
+    report = run(_dataset(), make_config())
+    rows = report["authorless_detection"]
+    assert [r["rule"] for r in rows] == ["Response time degradation", "CPU saturation"]
+    slow, cpu = rows
+    assert slow["owner"] is None and cpu["owner"] is None
+    assert (slow["firings"], slow["pages"], slow["instances"]) == (2, 2, 1)
+    assert slow["actioned"] is None and slow["actionable_rate"] is None  # nothing to judge with
+    assert slow["sources"] == ["SLOWDOWN"] and slow["services"] == ["checkout"]
+    assert slow["entities"] == ["SERVICE-0000000000000001"]
+    assert cpu["entities"] == ["HOST-0000000000000001"] and cpu["firings"] == 1
+    assert report["summary"]["authorless_rules"] == 2
+
+    by_rule = {r["rule"]: r for r in report["rules"]}
+    assert by_rule["Response time degradation"]["detection_class"] == "authorless"
+    assert by_rule["Response time degradation"]["teams"] == []  # no invented team either
+    assert by_rule[SEED]["detection_class"] == ""  # a person wrote this detector
+
+    findings = [f for f in report["findings"] if f["detector"] == "authorless_detection"]
+    assert [f["rule"] for f in findings] == ["CPU saturation", "Response time degradation"]
+    assert all(f["change"] is None for f in findings)  # nothing to edit, nothing proposed
+    assert "2 firing(s) on 1 entity(ies)" in findings[1]["summary"]
+    assert "unknown" in findings[1]["summary"] and "no owner" in findings[1]["summary"]
+
+    html = render_html(report)
+    assert "<h2>Authorless detection</h2>" in html
+    assert "<td class='dim'>none</td>" in html
+
+
+def test_authorless_actioned_counts_come_from_pages():
+    start = T0 + timedelta(days=2, hours=14)
+    pages = [
+        Page(
+            "PD1",
+            "Response time degradation",
+            "Response time degradation",
+            "checkout",
+            "",
+            start + timedelta(minutes=1),
+            start + timedelta(minutes=3),
+            start + timedelta(minutes=40),
+            "high",
+            notes=["rolled back the deploy"],
+        ),
+        Page(
+            "PD2",
+            "Response time degradation",
+            "Response time degradation",
+            "checkout",
+            "",
+            T0 + timedelta(days=4, hours=3, minutes=1),
+            None,
+            T0 + timedelta(days=4, hours=3, minutes=10),
+            "high",
+        ),
+    ]
+    ds = _dataset(pages, sources=("dynatrace_detectors", "dynatrace_problems", "pagerduty"))
+    report = run(ds, make_config())
+    slow = report["authorless_detection"][0]
+    assert slow["rule"] == "Response time degradation"
+    assert (slow["firings"], slow["pages"]) == (2, 2)
+    assert slow["actioned"] is not None and slow["actionable_rate"] is not None
+    assert slow["actioned"] == round(slow["actionable_rate"] * 2)
+    assert slow["owner"] is None
+    finding = next(
+        f
+        for f in report["findings"]
+        if f["rule"] == slow["rule"] and f["detector"] == "authorless_detection"
+    )
+    assert f"{slow['actioned']} of 2 page(s) were actioned" in finding["summary"]
+
+
+def test_no_authorless_section_without_authorless_alerts():
+    ds = _dataset()
+    ds.firings = [f for f in ds.firings if f.rule == SEED]
+    report = run(ds, make_config())
+    assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
+    assert "Authorless detection" not in render_html(report)

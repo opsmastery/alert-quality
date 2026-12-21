@@ -18,6 +18,7 @@ DETECTOR_TITLES = {
     "wrong_severity": "Wrong severity",
     "cause_based": "Cause-based paging",
     "missed_incident": "Missed incident",
+    "authorless_detection": "Authorless detection",
 }
 
 CSS = """
@@ -168,6 +169,31 @@ def render_html(report: dict) -> str:
             f"<td><span class='pill'>{escape(r['confidence'])}</span></td></tr>"
         )
     out.append("</table>")
+
+    authorless = report.get("authorless_detection") or []
+    if authorless:
+        out.append(
+            "<h2>Authorless detection</h2><p class='dim'>Alerts raised by a vendor's built-in "
+            "detection. No person wrote a rule for them, so they have no rule file and no "
+            "owner, and aqa does not guess one.</p><table><tr><th>Alert</th><th>Kind</th>"
+            "<th>Owner</th><th>Services</th><th class='n'>Entities</th><th class='n'>Firings</th>"
+            "<th class='n'>Pages</th><th class='n'>Actioned</th><th>Confidence</th></tr>"
+        )
+        for a in authorless:
+            actioned = (
+                "n/a"
+                if a["actioned"] is None
+                else f"{a['actioned']} ({_fmt(a['actionable_rate'], pct=True)})"
+            )
+            out.append(
+                f"<tr><td><code>{escape(a['rule'])}</code></td>"
+                f"<td>{escape(', '.join(a['sources']))}</td><td class='dim'>none</td>"
+                f"<td>{escape(', '.join(a['services']))}</td><td class='n'>{len(a['entities'])}</td>"
+                f"<td class='n'>{a['firings']}</td><td class='n'>{a['pages']}</td>"
+                f"<td class='n'>{actioned}</td>"
+                f"<td><span class='pill'>{escape(a['confidence'])}</span></td></tr>"
+            )
+        out.append("</table>")
 
     if report["backtests"]:
         out.append(

@@ -11,7 +11,7 @@ from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .config import Config
-from .models import STRONG_EVIDENCE_KINDS, Incident
+from .models import AUTHORLESS, STRONG_EVIDENCE_KINDS, Incident
 from .policy import EvidenceIndex, Policy
 from .store import Dataset
 from .timeutil import iso, minutes, parse_duration
@@ -65,6 +65,7 @@ class RuleStats:
     score: int = 0
     grade: str = ""
     evidence: list[str] = field(default_factory=list)
+    detection_class: str = ""  # "authorless": no person wrote a rule for it
 
 
 @dataclass
@@ -394,6 +395,8 @@ def analyze(ds: Dataset, cfg: Config) -> Analysis:
             confidence=confidence if pages else "unknown",
             expected=policy.expected(rule),
         )
+        if all(e.labels.get("detection_class") == AUTHORLESS for e in evs):
+            stats.detection_class = AUTHORLESS
         stats.score, stats.grade = grade(stats)
         stats.evidence = _evidence_lines(stats, evs)
         rules[rule] = stats

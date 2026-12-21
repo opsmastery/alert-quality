@@ -7,6 +7,10 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime
 
+# ``detection_class`` label value for an alert no person wrote a rule for: a vendor's built-in
+# or AI detection raised it. See docs/metrics.md.
+AUTHORLESS = "authorless"
+
 # Labels that name the service an alert or event is about, in order of preference.
 SERVICE_LABELS = ("service", "service_name", "service.name", "app", "job")
 

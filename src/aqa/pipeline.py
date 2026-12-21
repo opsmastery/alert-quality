@@ -11,6 +11,7 @@ from .calibrate import suggest_policy_edits
 from .config import Config
 from .detectors import Finding, authorless_rows, run_detectors
 from .draft import draft_missed
+from .models import AUTHORLESS, RemoteRule
 from .rules import RuleSet
 from .store import Dataset
 from .timeutil import iso
@@ -28,10 +29,110 @@ def run(
 ) -> dict:
     analysis = analyze(ds, cfg)
     findings = run_detectors(analysis, cfg, rules)
+    noise_only = noise_only_rules(analysis)
+    _limit_to_noise(findings, noise_only)
     backtests = _backtests(analysis, findings, cfg, rules, source, step_s)
     findings += draft_missed(analysis, cfg, source, step_s)
     findings.sort(key=Finding.sort_key)
-    return build_report(analysis, findings, backtests, cfg, rules, source, labels)
+    report = build_report(analysis, findings, backtests, cfg, rules, source, labels)
+    return _add_noise_only(report, noise_only)
+
+
+NOISE_ONLY = "Analysed for noise only"
+_NO_REPLAY = (
+    "aqa cannot fetch the data behind a DQL query, so it cannot replay the detector against "
+    "other settings: no backtest and no threshold proposal. Its firing history is measured."
+)
+
+
+def _definition(rule: RemoteRule) -> dict:
+    return {
+        "source": rule.source,
+        "object_id": rule.object_id,
+        "enabled": rule.enabled,
+        "query": rule.query,
+        "query_language": rule.query_language,
+        "analyzer": rule.analyzer,
+        "threshold": rule.threshold,
+        "condition": rule.condition,
+        "violating_samples": rule.violating_samples,
+        "sliding_window": rule.sliding_window,
+        "dealerting_samples": rule.dealerting_samples,
+        "owner": rule.owner or None,
+        "author": rule.author or None,
+    }
+
+
+def noise_only_rules(analysis: Analysis) -> dict[str, dict]:
+    """Rules aqa can grade on firing history but cannot backtest, each with the reason.
+
+    A rule defined in a vendor's API, not in a rule file: there is no data aqa can fetch to
+    simulate another threshold, and no file to edit.
+    """
+    by_id = {r.object_id: r for r in analysis.dataset.remote_rules}
+    by_name: dict[str, list[RemoteRule]] = {}
+    for r in analysis.dataset.remote_rules:
+        by_name.setdefault(r.rule, []).append(r)
+    events = analysis.events_by_rule()
+    out: dict[str, dict] = {}
+    for name in sorted(set(analysis.rules) | set(by_name)):
+        evs = events.get(name, [])
+        object_ids = sorted(
+            {e.labels["dynatrace_object_id"] for e in evs if e.labels.get("dynatrace_object_id")}
+        )
+        definitions = [by_id[i] for i in object_ids if i in by_id] or by_name.get(name, [])
+        stats = analysis.rules.get(name)
+        if definitions:
+            d = definitions[0]
+            reason = f"A {d.source.capitalize()} anomaly detector defined in {d.query_language.upper() or 'a query'}. {_NO_REPLAY}"
+            if d.threshold is None:
+                reason += " It also has no fixed threshold to move (the analyzer sets its own)."
+            if len(definitions) > 1:
+                reason += f" {len(definitions)} detectors share this name: their firings are graded together."
+        elif object_ids:
+            reason = (
+                "Raised by a detector that is no longer on the tenant: there is no definition "
+                "to read, so no backtest and no proposal. Its firing history is measured."
+            )
+        elif stats is not None and stats.detection_class == AUTHORLESS:
+            reason = (
+                "Built-in detection with no rule behind it: there is no query and no threshold "
+                "to read, so no backtest and no proposal. Its firing history is measured."
+            )
+        else:
+            continue
+        out[name] = {
+            "rule": name,
+            "reason": reason,
+            "firings": stats.firings if stats else 0,
+            "definition": _definition(definitions[0]) if definitions else None,
+        }
+    return out
+
+
+def _limit_to_noise(findings: list[Finding], noise_only: dict[str, dict]) -> None:
+    """Drop any proposed change for a noise-only rule, and say why in the fix."""
+    for f in findings:
+        if f.rule in noise_only and f.detector != "authorless_detection":
+            f.change = None
+            f.fix += f" {NOISE_ONLY}: no change is proposed. {noise_only[f.rule]['reason']}"
+
+
+def _add_noise_only(report: dict, noise_only: dict[str, dict]) -> dict:
+    report["noise_only"] = [noise_only[name] for name in sorted(noise_only)]
+    for rule in report["rules"]:
+        entry = noise_only.get(rule["rule"])
+        rule["analysis"] = "noise_only" if entry else "full"
+        rule["definition"] = entry["definition"] if entry else None
+    if noise_only:
+        report["notes"].append(
+            f"{len(noise_only)} rule(s) analysed for noise only: no backtest and no threshold "
+            "proposal, because aqa cannot fetch the data behind them. See the list in the report."
+        )
+        report["summary"]["noise_only_rules"] = len(noise_only)
+    else:
+        report["summary"]["noise_only_rules"] = 0
+    return report
 
 
 def _backtests(

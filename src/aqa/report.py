@@ -170,6 +170,28 @@ def render_html(report: dict) -> str:
         )
     out.append("</table>")
 
+    noise_only = report.get("noise_only") or []
+    if noise_only:
+        out.append(
+            "<h2>Analysed for noise only</h2><p class='dim'>These rules are graded on their "
+            "firing history. They get no backtest and no threshold proposal, for the reason "
+            "given on each.</p><table><tr><th>Rule</th><th class='n'>Firings</th>"
+            "<th>Threshold</th><th>Query</th><th>Why</th></tr>"
+        )
+        for n in noise_only:
+            d = n.get("definition") or {}
+            threshold = (
+                "none"
+                if d.get("threshold") is None
+                else f"{d.get('condition') or ''} {d['threshold']:g}".strip()
+            )
+            out.append(
+                f"<tr><td><code>{escape(n['rule'])}</code></td><td class='n'>{n['firings']}</td>"
+                f"<td>{escape(threshold)}</td><td><code>{escape(d.get('query') or '')}</code></td>"
+                f"<td>{escape(n['reason'])}</td></tr>"
+            )
+        out.append("</table>")
+
     authorless = report.get("authorless_detection") or []
     if authorless:
         out.append(

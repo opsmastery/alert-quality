@@ -1,0 +1,43 @@
+{
+  "buckets": [
+    {
+      "bucketName": "default_davis_events",
+      "table": "events",
+      "displayName": "Davis events and problems (15 months)",
+      "status": "active",
+      "retentionDays": 462,
+      "bucketClass": "live",
+      "version": 3,
+      "updatable": false,
+      "records": 0,
+      "estimatedUncompressedBytes": 0,
+      "includedQueryLimitDays": 0
+    },
+    {
+      "bucketName": "default_davis_custom_events",
+      "table": "events",
+      "displayName": "Custom Davis events (35 days)",
+      "status": "active",
+      "retentionDays": 35,
+      "bucketClass": "live",
+      "version": 3,
+      "updatable": false,
+      "records": 0,
+      "estimatedUncompressedBytes": 0,
+      "includedQueryLimitDays": 0
+    },
+    {
+      "bucketName": "default_davis_k8s_ops_events",
+      "table": "events",
+      "displayName": "Kubernetes Ops events (35 days)",
+      "status": "active",
+      "retentionDays": 35,
+      "bucketClass": "live",
+      "version": 3,
+      "updatable": false,
+      "records": 0,
+      "estimatedUncompressedBytes": 0,
+      "includedQueryLimitDays": 0
+    }
+  ]
+}

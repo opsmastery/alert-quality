@@ -18,3 +18,6 @@ proposals/
 # Local config with real endpoints
 aqa.local.yaml
 .env
+
+# Raw Dynatrace captures: scrub with scripts/dtscrub.py before committing anything
+tests/fixtures/dynatrace/raw/

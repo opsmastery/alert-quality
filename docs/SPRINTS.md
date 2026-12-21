@@ -39,7 +39,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 - [x] AQA-219 Definitions: `ingest/dynatrace.py` reads anomaly detectors into the rule model (name, owner if any, query text, thresholds where they exist)
 - [x] AQA-220 Firing history: problems with start, end, severity, affected entity and the detector that raised them, as firings. Read-only, any source error fails the run
 - [x] AQA-221 Authorless detection: Davis built-in problems, which no person wrote a rule for, listed as their own class with firing and actioned counts and no invented owner
-- [ ] AQA-222 Shared evidence: read `tvt usage --source dynatrace` or `tvt export` output from a file where tvt already exports what aqa needs, so `dynatrace.py` stays at the two reads above
+- [ ] AQA-222 Shared evidence: read tvt's export file where tvt already exports what aqa needs, so `dynatrace.py` stays at the two reads above. Checked Dec 20, 2026: `tvt usage --source dynatrace` writes dashboard views only (no detector rows, by design), and `tvt export` is not released. Nothing to read yet. A test now holds `dynatrace.py` to the two reads. The reader itself waits on `tvt export`, with AQA-205
 - [ ] AQA-223 Honest limits: a detector whose metric data aqa cannot fetch (DQL-defined detectors) is reported as "analysed for noise only", with the reason, and gets no backtest or threshold proposal
 - [ ] AQA-224 Docs, CHANGELOG, an example config and a `--source dynatrace` line in the CLI help
 

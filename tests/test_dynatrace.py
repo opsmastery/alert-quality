@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -595,3 +596,37 @@ def test_no_authorless_section_without_authorless_alerts():
     report = run(ds, make_config())
     assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
     assert "Authorless detection" not in render_html(report)
+
+
+# ---- shared evidence (AQA-222) --------------------------------------------------------------
+def test_the_source_stays_at_two_reads(tmp_path):
+    """Detector settings and problems, nothing else: aqa is not a second Dynatrace client.
+
+    Usage evidence (who reads which signal, what it costs) is tvt's to collect. aqa takes it
+    from tvt's export file when that exists, never from the tenant.
+    """
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (QUERY_EXECUTE, lambda url, payload: _by_table(payload)),
+        ]
+    )
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        run_ingest(cfg, store, T0, END, dynatrace=client)
+    assert {(m, p) for m, p, _ in transport.requests} == {
+        ("GET", SETTINGS_OBJECTS),
+        ("POST", QUERY_EXECUTE),
+    }
+    tables = {
+        payload["query"].split("|")[0].strip()
+        for m, _, payload in transport.requests
+        if m == "POST"
+    }
+    assert tables == {"fetch dt.davis.problems", "fetch dt.davis.events"}
+
+    source = (Path(__file__).parent.parent / "src/aqa/ingest/dynatrace.py").read_text()
+    paths = set(re.findall(r'"(/platform/[^"]+)"', source))
+    assert paths == {SETTINGS_OBJECTS, QUERY_EXECUTE, QUERY_POLL}
+    assert set(re.findall(r"fetch ([a-z_.]+)", source)) == {"dt.davis.problems", "dt.davis.events"}

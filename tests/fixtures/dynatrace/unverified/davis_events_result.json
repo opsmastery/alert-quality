@@ -1,0 +1,49 @@
+{
+ "state": "SUCCEEDED",
+ "progress": 100,
+ "result": {
+  "records": [
+   {
+    "event.id": "ev-1",
+    "dt.settings.object_id": "vu9U3hXa3q0AAAABAB9idWlsdGluOmRhdmlzLmFub21hbHktZGV0ZWN0b3JzAAZ0ZW5hbnQABnRlbmFudAAkNzI0YjY0MjgtNzYyYi0zY2Y3LWI3ZjgtMTRmYWQzZmYwMjJhvu9U3hXa3q0",
+    "dt.settings.schema_id": "builtin:davis.anomaly-detectors"
+   },
+   {
+    "event.id": "ev-2",
+    "dt.settings.object_id": "vu9U3hXa3q0AAAABAB9idWlsdGluOmRhdmlzLmFub21hbHktZGV0ZWN0b3JzAAZ0ZW5hbnQABnRlbmFudAAkNzI0YjY0MjgtNzYyYi0zY2Y3LWI3ZjgtMTRmYWQzZmYwMjJhvu9U3hXa3q0",
+    "dt.settings.schema_id": "builtin:davis.anomaly-detectors"
+   },
+   {
+    "event.id": "ev-6",
+    "dt.settings.object_id": "vu9U3hXa3q0AAAABAB9idWlsdGluOmRhdmlzLmFub21hbHktZGV0ZWN0b3JzAAZ0ZW5hbnQABnRlbmFudAAkNzI0YjY0MjgtNzYyYi0zY2Y3LWI3ZjgtMTRmYWQzZmYwMjJhvu9U3hXa3q0",
+    "dt.settings.schema_id": "builtin:davis.anomaly-detectors"
+   },
+   {
+    "event.id": "ev-9",
+    "dt.settings.object_id": "other-object",
+    "dt.settings.schema_id": "builtin:problem.notifications"
+   }
+  ],
+  "types": [],
+  "metadata": {
+   "grail": {
+    "analysisTimeframe": {
+     "end": "2026-11-08T00:00:00.000000000Z",
+     "start": "2026-11-01T00:00:00.000000000Z"
+    },
+    "canonicalQuery": "fetch dt.davis.events | filter isNotNull(dt.settings.object_id) | fields event.id, dt.settings.object_id, dt.settings.schema_id | sort event.id asc | limit 1000",
+    "dqlVersion": "V1_0",
+    "executionTimeMilliseconds": 20,
+    "locale": "und",
+    "notifications": [],
+    "query": "fetch dt.davis.events | filter isNotNull(dt.settings.object_id) | fields event.id, dt.settings.object_id, dt.settings.schema_id | sort event.id asc | limit 1000",
+    "queryId": "00000000-0000-4000-8000-000000000101",
+    "sampled": false,
+    "scannedBytes": 0,
+    "scannedDataPoints": 0,
+    "scannedRecords": 4,
+    "timezone": "Z"
+   }
+  }
+ }
+}

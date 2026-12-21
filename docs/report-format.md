@@ -11,7 +11,8 @@
 | `summary` | Rules, firings, pages, actioned, noise ratio, after-hours pages, incidents, missed incidents, late detections, findings per detector |
 | `delivery_failures` | Per integration and receiver, or `null` if not checked |
 | `teams` | Team roll-ups (see [metrics.md](metrics.md)) |
-| `rules` | Per-rule metrics, `score`, `grade`, `confidence`, top evidence reasons, `rule_file` |
+| `rules` | Per-rule metrics, `score`, `grade`, `confidence`, top evidence reasons, `rule_file`, `detection_class` (`authorless` or empty) |
+| `authorless_detection` | Alerts no person wrote a rule for (see [metrics.md](metrics.md)): `rule`, `owner` (always `null`), `sources` (the vendor's categories), `entities`, `services`, `instances`, `firings`, `pages`, `actioned` and `actionable_rate` (`null` when nothing can judge them), `confidence` |
 | `findings` | `detector`, `rule`, `instances`, `summary`, `fix`, `confidence`, `evidence`, `change` (what `propose` writes, or `null`), `backtest` summary |
 | `backtests` | Per rule: mode, step, queries, baseline, observed and simulated firings, current, recommended, reason and the full `grid` |
 | `incidents` | Coverage per incident: first rule, first alert, detection delay, other rules, `alerts` (firings that matched), `detected`, `late` (first alert after `detected`), `missed` |

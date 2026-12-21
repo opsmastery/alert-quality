@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from ..models import Firing, RemoteRule, label_fingerprint
+from ..models import AUTHORLESS, Firing, RemoteRule, label_fingerprint
 from ..timeutil import UTC, iso, parse_time
 from .http import HttpClient, SourceError, Transport, no_redirect_transport
 
@@ -384,6 +384,10 @@ def problem_firing(
     elif object_ids:
         # Raised by a detector that is not on the tenant any more.
         labels["dynatrace_object_id"] = object_ids[0]
+    else:
+        # No settings object behind it: Dynatrace's built-in detection (Davis) raised it.
+        # Nobody wrote a rule for it, and aqa does not make up an owner.
+        labels["detection_class"] = AUTHORLESS
     fingerprint = label_fingerprint(labels)  # the instance: rule and entity, not the problem
     severity = record.get("event.severity")
     labels.update(

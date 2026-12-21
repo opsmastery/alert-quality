@@ -9,7 +9,7 @@ from .analyze import Analysis, analyze, calibrate, label_sample
 from .backtest import Backtester, BacktestResult, RangeSource
 from .calibrate import suggest_policy_edits
 from .config import Config
-from .detectors import Finding, run_detectors
+from .detectors import Finding, authorless_rows, run_detectors
 from .draft import draft_missed
 from .rules import RuleSet
 from .store import Dataset
@@ -211,6 +211,7 @@ def build_report(
             "incidents": len(analysis.coverage),
             "missed_incidents": sum(1 for c in analysis.coverage if c.first_rule is None),
             "late_detections": sum(1 for c in analysis.coverage if c.late),
+            "authorless_rules": sum(1 for s in analysis.rules.values() if s.detection_class),
             "findings": dict(sorted(by_detector.items())),
             "paging_connected": analysis.paging_connected,
             "evidence_connected": analysis.evidence_connected,
@@ -220,6 +221,7 @@ def build_report(
         ),
         "teams": [asdict(t) for t in analysis.teams],
         "rules": rules_out,
+        "authorless_detection": authorless_rows(analysis),
         "findings": [f.as_dict() for f in findings],
         "backtests": {name: bt.as_dict() for name, bt in sorted(backtests.items())},
         "incidents": [

@@ -9,6 +9,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Dynatrace source groundwork: recorded and scrubbed responses from a platform-only tenant, a capture script, a scrubber with a check the test suite runs, and ADR 0003 on what a read-only platform token can read (AQA-218).
 - Dynatrace anomaly detectors (`builtin:davis.anomaly-detectors`) read as alert definitions with `sources.dynatrace`: name, DQL query text, threshold and sample counts where the detector has them, author, and an owner only when Dynatrace returns one. Read-only, with a platform token. They are stored with the analysis; the report does not use them yet (AQA-219).
 - Dynatrace problems read as firings, with start, end, severity, category, affected entity and the anomaly detector that raised them. Read by DQL on `dt.davis.problems` and `dt.davis.events`, with a scan limit and a record limit on every request. A Grail notification, a failed query or any HTTP error fails the ingest, and the scanned bytes are printed. Unverified: written from the documented fields, since no tenant with problems has been captured (AQA-220).
+- Authorless detection: Dynatrace problems that no settings object raised (Davis built-in detection) are listed as their own class in the report, with firings, pages and actioned counts, and as an `authorless_detection` finding per alert. No owner is shown and none is guessed, and no change is ever proposed for them (AQA-221).
 
 ## [0.1.0-rc.1] - 2026-12-16
 

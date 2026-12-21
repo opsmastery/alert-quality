@@ -13,6 +13,7 @@ from ..config import Config, ConfigError
 from ..store import Store
 from ..timeutil import UTC, iso, parse_duration, parse_time
 from .alertmanager import ingest_silences, read_webhook_archive
+from .dynatrace import DynatraceClient, read_detectors
 from .files import read_evidence, read_incidents_csv
 from .grafana_oncall import GrafanaOnCallClient, ingest_grafana_oncall
 from .http import SourceError
@@ -65,6 +66,7 @@ def run_ingest(
     opsgenie: OpsgenieClient | None = None,
     grafana_oncall: GrafanaOnCallClient | None = None,
     incident_io: IncidentIoClient | None = None,
+    dynatrace: DynatraceClient | None = None,
 ) -> IngestSummary:
     sources_conf = cfg.get("sources") or {}
     summary = IngestSummary(window_start, window_end)
@@ -157,6 +159,14 @@ def run_ingest(
         store.add_incidents(incidents)
         summary.sources.append("incident_io")
         summary.counts["incidents"] = summary.counts.get("incidents", 0) + len(incidents)
+
+    dt_conf = sources_conf.get("dynatrace")
+    if dt_conf is not None or dynatrace is not None:
+        dynatrace = dynatrace or DynatraceClient.from_config(dt_conf or {})
+        detectors = read_detectors(dt_conf or {}, client=dynatrace)
+        store.add_remote_rules(detectors)
+        summary.sources.append("dynatrace_detectors")
+        summary.counts["remote_rules"] = len(detectors)
 
     if not summary.sources:
         raise ConfigError("no sources configured: set at least one under `sources:` in aqa.yaml")

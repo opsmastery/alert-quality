@@ -125,3 +125,36 @@ class DeliveryFailure:
     receiver: str
     failed: float
     total: float | None
+
+
+@dataclass
+class RemoteRule:
+    """An alert definition read from a vendor's API, not from a rule file aqa can edit.
+
+    A Dynatrace anomaly detector, for example. ``threshold`` and the sample counts are set only
+    where the definition has them. ``owner`` is empty unless the vendor names one: the author is
+    who created the definition, not who answers its pages.
+    """
+
+    rule: str
+    source: str
+    object_id: str
+    schema_id: str = ""
+    enabled: bool = True
+    description: str = ""
+    query: str = ""
+    query_language: str = ""
+    analyzer: str = ""
+    threshold: float | None = None
+    condition: str = ""
+    violating_samples: int | None = None
+    sliding_window: int | None = None
+    dealerting_samples: int | None = None
+    alert_on_missing_data: bool = False
+    inputs: dict[str, str] = field(default_factory=dict)
+    owner: str = ""
+    author: str = ""
+    event_name: str = ""
+    event_type: str = ""
+    created: datetime | None = None
+    modified: datetime | None = None

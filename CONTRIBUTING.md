@@ -29,3 +29,5 @@ The maintainer runs `scripts/ci.sh` on each pull request before merging.
 - Commits follow Conventional Commits with the task ID, for example `feat(backtest): sweep keep_firing_for (AQA-109)`.
 
 Never include real alert history, customer data or credentials in issues, tests or fixtures. Synthetic data is enough.
+
+The Dynatrace fixtures in `tests/fixtures/dynatrace/` are recorded responses with every tenant value replaced. Before committing a new one, run `python scripts/dtscrub.py scrub` on the raw capture and `python scripts/dtscrub.py check`. The test suite fails on a fixture that still holds a token, a real email or a real environment ID.

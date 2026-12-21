@@ -1,0 +1,148 @@
+"""The Dynatrace fixtures: nothing from a real tenant, and the facts ADR 0003 records."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parent.parent
+FIXTURES = Path(__file__).parent / "fixtures" / "dynatrace"
+
+_spec = importlib.util.spec_from_file_location("dtscrub", ROOT / "scripts" / "dtscrub.py")
+dtscrub = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dtscrub)
+
+
+def _json(rel: str):
+    return json.loads((FIXTURES / rel).read_text())
+
+
+def test_fixtures_exist():
+    assert len(dtscrub.fixture_files(FIXTURES)) >= 10
+
+
+@pytest.mark.parametrize(
+    "path", dtscrub.fixture_files(FIXTURES), ids=lambda p: str(p.relative_to(FIXTURES))
+)
+def test_fixture_holds_nothing_from_a_tenant(path):
+    assert dtscrub.check(path.read_text()) == []
+
+
+def test_check_finds_what_a_raw_capture_holds():
+    token = "dt0s16." + "ABCDEFGH" + "." + "A1B2C3D4E5F6G7H8"
+    raw = json.dumps(
+        {
+            "url": "https://xyz98765.apps.dynatrace.com/platform/x",
+            "author": "someone@corp.test",
+            "Authorization": f"Bearer {token}",
+        }
+    )
+    leaks = dtscrub.check(raw)
+    assert [leak.split(":")[0] for leak in leaks] == ["email", "environment", "token"]
+    assert token not in " ".join(leaks)  # the check never echoes a whole token
+    assert dtscrub.check(raw.replace("xyz98765", "abc12345"), env="abc12345", account="") != []
+    assert "environment: the captured tenant's ID" in dtscrub.check("id qwe55555 here", "qwe55555")
+
+
+def test_scrub_is_stable_and_leaves_nothing():
+    token = "dt0s16." + "ABCDEFGH" + "." + "A1B2C3D4E5F6G7H8"
+    account = "9d2c1b7e-1111-4222-8333-444455556666"
+    raw = json.dumps(
+        {
+            "url": "https://xyz98765.apps.dynatrace.com/platform/x",
+            "author": "Someone@corp.test",
+            "createdBy": "7a0b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff",
+            "modifiedBy": "7a0b9c1d-aaaa-4bbb-8ccc-ddddeeeeffff",
+            "account": account,
+            "entity": "HOST-0123456789ABCDEF",
+            "ip": "10.1.2.3",
+            "host.name": "prod-web-01",
+            "note": f"seen on prod-web-01 with {token}",
+        }
+    )
+    s = dtscrub.Scrubber("xyz98765", account)
+    out = json.loads(s.scrub(raw))
+    assert out == {
+        "url": "https://abc12345.apps.dynatrace.com/platform/x",
+        "author": "user-1@example.com",
+        "createdBy": "00000000-0000-4000-8000-000000000001",
+        "modifiedBy": "00000000-0000-4000-8000-000000000001",
+        "account": "00000000-0000-4000-8000-000000000000",
+        "entity": "HOST-0000000000000001",
+        "ip": "192.0.2.1",
+        "host.name": "host-1",
+        "note": "seen on host-1 with dt0x00.SCRUBBED",
+    }
+    assert dtscrub.check(json.dumps(out), "xyz98765", account) == []
+    assert s.scrub(json.dumps(out)) == json.dumps(out)  # scrubbing a fixture changes nothing
+
+
+def test_cli_check_passes_on_the_committed_fixtures(capsys):
+    assert dtscrub.main(["check", str(FIXTURES)]) == 0
+    assert "nothing from a real tenant found" in capsys.readouterr().out
+
+
+def test_cli_check_fails_on_a_leak(tmp_path, capsys):
+    (tmp_path / "x.json").write_text('{"author": "someone@corp.test"}')
+    (tmp_path / "raw").mkdir()
+    (tmp_path / "raw" / "y.json").write_text('{"author": "raw@corp.test"}')  # raw is skipped
+    assert dtscrub.main(["check", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "x.json" in err and "y.json" not in err
+
+
+# What the capture showed. ADR 0003 cites each of these.
+
+
+def test_detector_settings_shape():
+    body = _json("platform/settings_davis_anomaly_detectors.json")
+    assert body["totalCount"] == 1
+    item = body["items"][0]
+    assert item["schemaId"] == "builtin:davis.anomaly-detectors"
+    assert "owner" not in item  # asked for, not returned: this object has no owner
+    assert item["author"] == "user-1@example.com"
+    value = item["value"]
+    assert value["analyzer"]["name"].endswith("StaticThresholdAnomalyDetectionAnalyzer")
+    inputs = {i["key"]: i["value"] for i in value["analyzer"]["input"]}
+    assert inputs["query"].startswith("timeseries ")
+    assert inputs["threshold"] == "1000" and inputs["alertCondition"] == "ABOVE"
+    assert {"violatingSamples", "slidingWindow", "dealertingSamples"} <= set(inputs)
+    assert {p["key"] for p in value["eventTemplate"]["properties"]} >= {"event.type", "event.name"}
+
+
+def test_schema_says_inputs_are_free_form_key_value():
+    schema = _json("platform/schema_davis_anomaly_detectors.json")
+    assert schema["schemaId"] == "builtin:davis.anomaly-detectors"
+    fields = schema["types"]["AnalyzerInputField"]["properties"]
+    assert set(fields) == {"key", "value"} and fields["value"]["type"] == "text"
+
+
+def test_classic_problems_and_events_are_closed_to_a_platform_token():
+    for name, scope in (("problems", "problems"), ("events", "events")):
+        error = _json(f"platform/classic_{name}.json")["error"]
+        assert error["code"] == 403
+        assert f"environment-api:{scope}:read" in error["message"]
+
+
+def test_tenant_has_no_davis_records_and_the_queries_scanned_nothing():
+    buckets = _json("platform/bucket_definitions.json")["buckets"]
+    assert {b["bucketName"]: b["records"] for b in buckets}["default_davis_events"] == 0
+    for name in ("davis_problems", "davis_events"):
+        request = _json(f"query/{name}_request.json")
+        assert request["query"].startswith(f"fetch dt.{name.replace('_', '.')}")
+        result = _json(f"query/{name}_result.json")
+        assert result["state"] == "SUCCEEDED"
+        assert result["result"]["records"] == []
+        grail = result["result"]["metadata"]["grail"]
+        assert grail["scannedBytes"] == 0 and grail["notifications"] == []
+
+
+def test_index_lists_every_request():
+    lines = (FIXTURES / "index.tsv").read_text().splitlines()
+    assert lines[0].split("\t") == ["file", "status", "bytes", "request"]
+    status = {row.split("\t")[0]: row.split("\t")[1] for row in lines[1:]}
+    assert status["platform/classic_problems.json"] == "403"
+    assert status["query/davis_problems_result.json"] == "200"
+    for rel in status:
+        assert (FIXTURES / rel).exists()

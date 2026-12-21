@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Added
+
+- Dynatrace source groundwork: recorded and scrubbed responses from a platform-only tenant, a capture script, a scrubber with a check the test suite runs, and ADR 0003 on what a read-only platform token can read (AQA-218).
+
 ## [0.1.0-rc.1] - 2026-12-16
 
 First release candidate.

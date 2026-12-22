@@ -58,3 +58,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 ## Release
 
 - [x] AQA-217 Release candidate v0.1.0-rc.1: changelog section, install from the tag, local CI in CONTRIBUTING
+
+## Lab run fixes (Dec 2026)
+
+- [x] AQA-225 Lab ground truth: CPUHigh is not expected to flap on the live lab

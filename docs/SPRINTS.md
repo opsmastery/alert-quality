@@ -62,3 +62,4 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 ## Lab run fixes (Dec 2026)
 
 - [x] AQA-225 Lab ground truth: CPUHigh is not expected to flap on the live lab
+- [x] AQA-226 Delivery failures: name the receiver from the Alertmanager config when the metrics don't

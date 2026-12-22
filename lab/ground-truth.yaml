@@ -16,8 +16,12 @@ rules:
     not_findings: [never_actioned, flapping]
     note: misses the checkout incidents without a latency signal (about 3 in 10)
   CPUHigh:
-    findings: [never_actioned, flapping, cause_based]
+    findings: [never_actioned, cause_based]
     any_of: [self_resolving, threshold_in_normal_range]
+    note: >-
+      Not flapping on the live lab. The noisemaker's CPU crosses 0.7 only near its daily peak, so it
+      pages a few times a day and never 3 times in an hour (16 firings in 9.6 days on the Dec 22 run).
+      The demo's CPU does flap; tests/test_lab_score.py adds flapping back for the demo.
   DiskLatencyHigh:
     findings: [flapping, cause_based]
   KubePodCrashLooping:

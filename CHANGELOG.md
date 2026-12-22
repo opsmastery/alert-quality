@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Fixed
+
+- Lab ground truth expected `CPUHigh` to flap, but the lab's CPU model never crosses its threshold 3 times in an hour. The 2026-12-22 lab run scored that check as a miss although aqa was right (AQA-225).
+
 ### Added
 
 - Dynatrace source groundwork: recorded and scrubbed responses from a platform-only tenant, a capture script, a scrubber with a check the test suite runs, and ADR 0003 on what a read-only platform token can read (AQA-218).

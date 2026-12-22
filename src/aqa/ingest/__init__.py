@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from ..config import Config, ConfigError
 from ..store import Store
 from ..timeutil import UTC, iso, parse_duration, parse_time
-from .alertmanager import ingest_silences, read_webhook_archive
+from .alertmanager import ingest_silences, read_webhook_archive, receivers_by_integration
 from .dynatrace import DynatraceClient, read_detectors, read_problems
 from .files import read_evidence, read_incidents_csv
 from .grafana_oncall import GrafanaOnCallClient, ingest_grafana_oncall
@@ -96,7 +96,12 @@ def run_ingest(
     summary.counts["firings"] = len(firings)
 
     if prometheus is not None:
-        failures = ingest_delivery_failures(prometheus, window_start, window_end)
+        receivers = None
+        if sources_conf.get("alertmanager"):
+            receivers = receivers_by_integration(
+                sources_conf["alertmanager"], transport=alertmanager_transport
+            )
+        failures = ingest_delivery_failures(prometheus, window_start, window_end, receivers)
         store.set_delivery_failures(failures)
         summary.sources.append("prometheus_delivery")
         summary.counts["delivery_failures"] = len(failures)

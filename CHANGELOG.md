@@ -6,6 +6,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- Delivery failures had an empty receiver when Alertmanager runs without `--enable-feature=receiver-name-in-metrics` (the default). With `sources.alertmanager` set, aqa now reads the running config and names the receiver when only one uses the failing integration, or lists the candidates, and the fix asks for the flag. The lab's Alertmanager now runs with the flag (AQA-226).
 - Lab ground truth expected `CPUHigh` to flap, but the lab's CPU model never crosses its threshold 3 times in an hour. The 2026-12-22 lab run scored that check as a miss although aqa was right (AQA-225).
 
 ### Added

@@ -40,6 +40,8 @@ The grade sits next to its confidence and the evidence behind it. A grade on low
 | Detector | Trigger (defaults) | Proposed change |
 | --- | --- | --- |
 | Delivery failure | `alertmanager_notifications_failed_total` increased over the window | None: fix the integration. Reported at the top |
+
+The failed receiver comes from the metric's `receiver_name` label, which Alertmanager adds only with `--enable-feature=receiver-name-in-metrics` (v0.28 or later). Without it, and with `sources.alertmanager` set, aqa reads the running config (`GET /api/v2/status`): if one receiver uses the failing integration it is named, if several do they are listed as `one of: a, b`, and the fix text asks for the feature flag.
 | Never actioned | 10+ pages per 30 days and under 10% actioned; not `expected: rare_and_actioned` | Demote to `severity: ticket`. If the rule caught an incident, no demotion: tune it instead |
 | Self-resolving | Over 50% of 5+ firings cleared within 5 minutes | The backtested setting (usually a longer `for`) |
 | Flapping | 2+ bursts of 3+ cycles within an hour | The backtested setting, with `keep_firing_for` swept |

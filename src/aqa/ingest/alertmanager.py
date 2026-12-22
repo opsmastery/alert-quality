@@ -7,6 +7,9 @@ import os
 from datetime import datetime
 from pathlib import Path
 
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
 from ..models import Evidence, Firing, label_fingerprint, service_of
 from ..timeutil import parse_time
 from .http import HttpClient, SourceError, Transport
@@ -89,17 +92,48 @@ def _matchers(items: list[dict]) -> dict:
     return out
 
 
-def ingest_silences(
-    conf: dict, window_start: datetime, window_end: datetime, transport: Transport | None = None
-) -> list[Evidence]:
-    """Read silences from the Alertmanager v2 API. A silence over a page is negative evidence."""
+def _client(conf: dict, transport: Transport | None) -> HttpClient:
     headers = {}
     if conf.get("token_env"):
         token = os.environ.get(conf["token_env"])
         if not token:
             raise SourceError(f"environment variable {conf['token_env']} is not set")
         headers["Authorization"] = f"Bearer {token}"
-    client = HttpClient(conf["url"], headers=headers, transport=transport)
+    return HttpClient(conf["url"], headers=headers, transport=transport)
+
+
+def receivers_by_integration(
+    conf: dict, transport: Transport | None = None
+) -> dict[str, list[str]]:
+    """Which receivers use each integration, from the running config (``GET /api/v2/status``).
+
+    Alertmanager labels notification metrics with ``receiver_name`` only when it runs with
+    ``--enable-feature=receiver-name-in-metrics``. Without it, a failure names just the
+    integration, and this map is how aqa names the receiver. The integration label is the
+    receiver's ``<integration>_configs`` key without ``_configs``.
+    """
+    status = _client(conf, transport).get_json("/api/v2/status")
+    text = ((status or {}).get("config") or {}).get("original") or ""
+    try:
+        parsed = YAML(typ="safe").load(text) or {}
+    except YAMLError as exc:
+        raise SourceError(f"Alertmanager /api/v2/status: config is not YAML: {exc}") from exc
+    out: dict[str, list[str]] = {}
+    for receiver in parsed.get("receivers") or []:
+        name = (receiver or {}).get("name")
+        if not name:
+            continue
+        for key, value in receiver.items():
+            if key.endswith("_configs") and value:
+                out.setdefault(key[: -len("_configs")], []).append(name)
+    return {k: sorted(set(v)) for k, v in sorted(out.items())}
+
+
+def ingest_silences(
+    conf: dict, window_start: datetime, window_end: datetime, transport: Transport | None = None
+) -> list[Evidence]:
+    """Read silences from the Alertmanager v2 API. A silence over a page is negative evidence."""
+    client = _client(conf, transport)
     out = []
     for silence in client.get_json("/api/v2/silences"):
         start = parse_time(silence.get("startsAt"))

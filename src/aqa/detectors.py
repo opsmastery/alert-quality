@@ -104,7 +104,15 @@ def delivery_failures(analysis: Analysis) -> list[Finding]:
                     f"{f' (receiver {d.receiver})' if d.receiver else ''} failed{share}: "
                     "alerts routed there were silent."
                 ),
-                fix=f"Fix the {target} integration (credentials, URL, rate limits) before tuning rules.",
+                fix=(
+                    f"Fix the {target} integration (credentials, URL, rate limits) before tuning rules."
+                    + (
+                        ""
+                        if d.receiver and not d.receiver.startswith("one of: ")
+                        else " Alertmanager did not say which receiver failed: run it with"
+                        " --enable-feature=receiver-name-in-metrics (v0.28 or later) so it does."
+                    )
+                ),
                 confidence="high",
                 evidence={
                     "integration": d.integration,

@@ -135,11 +135,17 @@ def ingest_alerts(
 
 
 def ingest_delivery_failures(
-    client: PrometheusClient, start: datetime, end: datetime
+    client: PrometheusClient,
+    start: datetime,
+    end: datetime,
+    receivers: dict[str, list[str]] | None = None,
 ) -> list[DeliveryFailure]:
     """Failed Alertmanager notifications per integration over the window.
 
     An alert firing into a failing receiver is silent, so these go to the top of the report.
+    When the metrics carry no ``receiver_name``, ``receivers`` (integration to receiver names,
+    from the Alertmanager config) names it: one receiver on that integration is named outright,
+    several are listed as ``one of: a, b``.
     """
     window = format_duration((end - start).total_seconds())
     failed = client.query(
@@ -161,9 +167,22 @@ def ingest_delivery_failures(
         if value <= 0 or math.isnan(value):
             continue
         key = (s.labels.get("integration", ""), s.labels.get("receiver_name", ""))
-        out.append(DeliveryFailure(key[0], key[1], round(value, 2), totals.get(key)))
+        receiver = key[1] or _receiver_from_config(key[0], receivers)
+        out.append(DeliveryFailure(key[0], receiver, round(value, 2), totals.get(key)))
     out.sort(key=lambda d: (-d.failed, d.integration, d.receiver))
     return out
+
+
+UNNAMED_RECEIVER = "one of: "
+
+
+def _receiver_from_config(integration: str, receivers: dict[str, list[str]] | None) -> str:
+    names = (receivers or {}).get(integration) or []
+    if len(names) == 1:
+        return names[0]
+    if names:
+        return UNNAMED_RECEIVER + ", ".join(names)
+    return ""
 
 
 def window_steps(start: datetime, end: datetime, step: float) -> int:

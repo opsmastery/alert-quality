@@ -40,6 +40,8 @@ The grade sits next to its confidence and the evidence behind it. A grade on low
 | Detector | Trigger (defaults) | Proposed change |
 | --- | --- | --- |
 | Delivery failure | `alertmanager_notifications_failed_total` increased over the window | None: fix the integration. Reported at the top |
+
+The failed receiver comes from the metric's `receiver_name` label, which Alertmanager adds only with `--enable-feature=receiver-name-in-metrics` (v0.28 or later). Without it, and with `sources.alertmanager` set, aqa reads the running config (`GET /api/v2/status`): if one receiver uses the failing integration it is named, if several do they are listed as `one of: a, b`, and the fix text asks for the feature flag.
 | Never actioned | 10+ pages per 30 days and under 10% actioned; not `expected: rare_and_actioned` | Demote to `severity: ticket`. If the rule caught an incident, no demotion: tune it instead |
 | Self-resolving | Over 50% of 5+ firings cleared within 5 minutes | The backtested setting (usually a longer `for`) |
 | Flapping | 2+ bursts of 3+ cycles within an hour | The backtested setting, with `keep_firing_for` swept |
@@ -49,4 +51,5 @@ The grade sits next to its confidence and the evidence behind it. A grade on low
 | Silent rule | A rule in the rule files with no firings over a window of 90+ days | None, ever: the owner confirms it still works. A rule that never fires may be the one you need at 3am |
 | Wrong severity | 5+ pages after hours, and 80%+ of them got no acknowledgement until after hours ended (or none at all). Needs a paging source | Demote to `severity: ticket`, or route with `active_time_intervals`. If the rule caught an incident, nothing is demoted |
 | Cause-based paging | 5+ pages from a rule whose expression reads a cause metric (`detectors.cause_based.metric_patterns`: CPU, memory, load, disk, filesystem, inodes, swap) and which matched none of the window's incidents. Needs incident records | None written: page on a symptom or SLO burn-rate alert for the same services instead, and keep this rule as a ticket or dashboard signal |
+| Authorless detection | An alert raised by a vendor's built-in detection with no rule behind it. Today: a Dynatrace problem that no settings object raised (Davis built-in detection) | None, ever: there is no rule to edit. Listed with firings, pages and actioned counts so a team can adopt it, tune it or turn it off. The owner is always empty: aqa does not guess one from the service or the entity |
 | Missed incident | An incident no alert caught, or whose first alert came after `detected` | A drafted rule on the signal that led the incident (burn rate preferred) in `aqa-drafted-rules.yml`. See [missed-incidents.md](missed-incidents.md) |

@@ -1,0 +1,44 @@
+# Example aqa.yaml for Dynatrace as the alert source, with PagerDuty for pages.
+#
+# aqa reads anomaly detectors (alert definitions) and problems (firing history), read-only,
+# with a platform token. Dynatrace rules are analysed for noise only: no backtest and no
+# threshold proposal. See docs/sources.md and docs/limits.md.
+#
+#   export DT_ENVIRONMENT=abc12345          # the abc12345 in abc12345.apps.dynatrace.com
+#   export DT_PLATFORM_TOKEN=...            # scopes: settings:objects:read, settings:schemas:read,
+#                                           #         storage:events:read, storage:buckets:read
+#   aqa ingest -c aqa.yaml && aqa report -c aqa.yaml
+#
+# With nothing but the two variables set, `aqa ingest --source dynatrace` works without a file.
+window:
+  days: 30
+timezone: UTC
+
+sources:
+  dynatrace:
+    # environment: abc12345               # or leave it to DT_ENVIRONMENT
+    # environment_env: DT_ENVIRONMENT     # read the environment ID from another variable
+    token_env: DT_PLATFORM_TOKEN          # the token is read from the environment, never from here
+    # problems: false                     # detectors only: sends no DQL query
+    # record_limit: 1000                  # records per DQL request; a full page splits the window
+    # scan_limit_gib: 1                   # Grail scan limit per DQL request
+  # Pages say whether anyone acted. Without a paging source every problem counts as a page.
+  pagerduty:
+    token_env: PAGERDUTY_API_TOKEN
+    # rule_pattern: a regex whose first group is the problem title inside your incident
+    # titles, so a page finds its problem. It depends on your Dynatrace notification template.
+  # incidents_csv: incidents.csv
+  # evidence: evidence/*.jsonl
+
+# No rule_files: Dynatrace detectors live in the tenant, and aqa never writes to it.
+
+defaults:
+  window: 60m
+  actioned_if_any:
+    - incident_linked
+    - change_on_service
+    - runbook_executed
+    - ticket_created: { within: 24h }
+  not_actioned_if_any:
+    - silenced
+    - resolved_before_ack

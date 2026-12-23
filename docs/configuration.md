@@ -28,8 +28,11 @@ All sources are read-only. Configure the ones you have.
 | `pagerduty.service_ids` | Limit to these services |
 | `pagerduty.rule_pattern` | Regex whose first group is the rule name in an incident title. The default reads Alertmanager's `[FIRING:n] AlertName ...` |
 | `opsgenie`, `grafana_oncall`, `incident_io` | Other paging and incident sources. See [sources.md](sources.md) |
+| `dynatrace` | Anomaly detectors as alert definitions and problems as firings, with a platform token. Keys: `environment` (or `DT_ENVIRONMENT`), `token_env` (default `DT_PLATFORM_TOKEN`), `problems`, `record_limit`, `scan_limit_gib`, `url`. See [sources.md](sources.md#dynatrace) |
 | `incidents_csv` | `start,end,name` rows, plus optional `id`, `service`, `team` and `detected` (when a person noticed) |
 | `evidence` | Path or glob of evidence events (JSON lines or CSV). See [policy.md](policy.md) |
+
+`aqa ingest --source dynatrace` reads that one source and nothing else. If `aqa.yaml` does not exist, it runs from the environment variables alone.
 
 `rule_files` lists the Prometheus rule files (globs allowed) used for backtests and `aqa propose`.
 

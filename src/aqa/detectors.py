@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 from .analyze import Analysis, _parse_hhmm, is_after_hours
 from .config import Config
-from .models import Evidence
+from .models import AUTHORLESS, Evidence
 from .policy import evidence_matches
 from .rules import RuleSet
 from .timeutil import parse_duration
@@ -51,6 +51,7 @@ class Finding:
             "cause_based": 7,
             "fires_during_maintenance": 8,
             "silent_rule": 9,
+            "authorless_detection": 9.5,
         }
         return (order.get(self.detector, 10), self.rule)
 
@@ -83,6 +84,7 @@ def run_detectors(analysis: Analysis, cfg: Config, rules: RuleSet | None = None)
     findings += wrong_severity(analysis, det["wrong_severity"], tz, hours)
     findings += cause_based(analysis, rules, det["cause_based"])
     findings += silent_rules(analysis, rules, det["silent_rule"])
+    findings += authorless_detection(analysis)
     findings.sort(key=Finding.sort_key)
     return findings
 
@@ -102,7 +104,15 @@ def delivery_failures(analysis: Analysis) -> list[Finding]:
                     f"{f' (receiver {d.receiver})' if d.receiver else ''} failed{share}: "
                     "alerts routed there were silent."
                 ),
-                fix=f"Fix the {target} integration (credentials, URL, rate limits) before tuning rules.",
+                fix=(
+                    f"Fix the {target} integration (credentials, URL, rate limits) before tuning rules."
+                    + (
+                        ""
+                        if d.receiver and not d.receiver.startswith("one of: ")
+                        else " Alertmanager did not say which receiver failed: run it with"
+                        " --enable-feature=receiver-name-in-metrics (v0.28 or later) so it does."
+                    )
+                ),
                 confidence="high",
                 evidence={
                     "integration": d.integration,
@@ -546,6 +556,68 @@ def cause_based(analysis: Analysis, rules: RuleSet | None, conf: dict) -> list[F
                     "pages": stats.pages,
                     "incidents_in_window": len(analysis.dataset.incidents),
                 },
+            )
+        )
+    return out
+
+
+def authorless_rows(analysis: Analysis) -> list[dict]:
+    """Alerts no person wrote a rule for, with what the window shows about each.
+
+    ``owner`` is always ``None``: there is no rule, so there is no author, and aqa does not
+    make one up from the service or the entity.
+    """
+    by_rule = analysis.events_by_rule()
+    rows = []
+    for stats in analysis.rules.values():
+        if stats.detection_class != AUTHORLESS:
+            continue
+        evs = by_rule.get(stats.rule, [])
+        rows.append(
+            {
+                "rule": stats.rule,
+                "owner": None,
+                "sources": sorted({e.labels.get("category", "") for e in evs} - {""}),
+                "entities": sorted({e.labels["entity"] for e in evs if e.labels.get("entity")}),
+                "services": stats.services,
+                "instances": stats.instances,
+                "firings": stats.firings,
+                "pages": stats.pages,
+                "actioned": stats.actioned if stats.actionable_rate is not None else None,
+                "actionable_rate": stats.actionable_rate,
+                "confidence": stats.confidence,
+            }
+        )
+    rows.sort(key=lambda r: (-r["firings"], r["rule"]))
+    return rows
+
+
+def authorless_detection(analysis: Analysis) -> list[Finding]:
+    """One finding per alert that a vendor's built-in detection raised with no rule behind it."""
+    out = []
+    for row in authorless_rows(analysis):
+        if row["actionable_rate"] is None:
+            acted = "whether anyone acted on them is unknown (no paging or evidence source)"
+        else:
+            acted = f"{row['actioned']} of {row['pages']} page(s) were actioned"
+        where = f" on {len(row['entities'])} entity(ies)" if row["entities"] else ""
+        out.append(
+            Finding(
+                detector="authorless_detection",
+                rule=row["rule"],
+                instances=row["instances"],
+                summary=(
+                    f"Raised by built-in detection, not by a rule a person wrote: "
+                    f"{row['firings']} firing(s){where} in the window, and {acted}. "
+                    "It has no rule file and no owner."
+                ),
+                fix=(
+                    "Nothing to edit. Ask the team that runs the affected service to adopt it "
+                    "as an alert they own, tune the built-in detection for these entities, or "
+                    "turn it off there."
+                ),
+                confidence=row["confidence"],
+                evidence=row,
             )
         )
     return out

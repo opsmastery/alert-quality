@@ -13,6 +13,8 @@ from .config import SAMPLE_CONFIG, ConfigError, load_config
 from .ingest import SourceError, resolve_window, run_ingest
 from .timeutil import parse_duration
 
+# Sources `aqa ingest --source` can set up from environment variables alone.
+ENV_SOURCES = ("dynatrace",)
 DEFAULT_DB = "aqa-out/aqa.duckdb"
 DEFAULT_OUT = "aqa-out"
 
@@ -69,13 +71,24 @@ def cmd_check(args) -> int:
 def cmd_ingest(args) -> int:
     from .store import Store
 
-    cfg = load_config(args.config)
+    if args.source and not Path(args.config).exists():
+        cfg = load_config(None)  # one source from the environment needs no file
+    else:
+        cfg = load_config(args.config)
+    if args.source:
+        # Only this source, with whatever the config says about it.
+        cfg.data["sources"] = {args.source: (cfg.get("sources") or {}).get(args.source) or {}}
     start, end = resolve_window(cfg, args.since, args.until, args.days)
     with Store(args.db) as store:
         summary = run_ingest(cfg, store, start, end)
     counts = ", ".join(f"{k}: {v}" for k, v in sorted(summary.counts.items()))
     print(f"ingested {start.isoformat()} to {end.isoformat()} from {', '.join(summary.sources)}")
     print(f"  {counts}")
+    if "dynatrace_scanned_bytes" in summary.counts:
+        print(
+            f"  Dynatrace: {summary.counts['dynatrace_queries']} DQL query(ies), "
+            f"{summary.counts['dynatrace_scanned_bytes']} bytes scanned"
+        )
     print(f"  store: {args.db}")
     return 0
 
@@ -194,6 +207,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--since", help="window start, RFC 3339")
     s.add_argument("--until", help="window end, RFC 3339 (default: now)")
     s.add_argument("--days", type=float, help="window length in days (default 30)")
+    s.add_argument(
+        "--source",
+        choices=sorted(ENV_SOURCES),
+        help="read this source only, set up from the environment when aqa.yaml has no block "
+        "for it. --source dynatrace reads anomaly detectors and problems with DT_ENVIRONMENT "
+        "and DT_PLATFORM_TOKEN (read-only; Dynatrace rules are analysed for noise only)",
+    )
     s.set_defaults(func=cmd_ingest)
 
     s = sub.add_parser("report", help="grade rules, run detectors and backtests, write HTML + JSON")

@@ -111,6 +111,7 @@ KNOWN_SOURCES = {
     "opsgenie",
     "grafana_oncall",
     "incident_io",
+    "dynatrace",
     "incidents_csv",
     "evidence",
 }
@@ -253,6 +254,8 @@ sources:
   #   service_ids: [PXXXXXX]
   # opsgenie:                             # or grafana_oncall: / incident_io: (docs/sources.md)
   #   token_env: OPSGENIE_API_KEY
+  # dynatrace:                            # anomaly detectors and problems (docs/sources.md)
+  #   token_env: DT_PLATFORM_TOKEN         # with DT_ENVIRONMENT set to the environment ID
   # incidents_csv: incidents.csv           # start,end,name[,service,team,detected]
   # evidence: evidence/*.jsonl             # deploys, tickets, runbooks: see docs/policy.md
 

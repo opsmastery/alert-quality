@@ -27,6 +27,8 @@ def test_demo_report_passes_the_lab_ground_truth(tmp_path):
     report = json.loads((tmp_path / "report.json").read_text())
     truth = YAML(typ="safe").load((LAB / "ground-truth.yaml").read_text())
     truth["delivery_failures"]["receivers"] = ["storage-slack"]  # the demo's broken receiver
+    # The demo's CPU flaps; the live lab's does not (ground-truth.yaml explains).
+    truth["rules"]["CPUHigh"]["findings"].append("flapping")
     checks = _score_module().score(report, truth)
     assert checks and all(c.ok for c in checks), [c for c in checks if not c.ok]
 

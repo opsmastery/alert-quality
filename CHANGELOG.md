@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Release
+
+- Release workflow (`.github/workflows/release.yml`): a `v*` tag builds the sdist and wheel, one SPDX SBOM per archive and `checksums.txt`, signs the checksums as one Sigstore bundle with keyless cosign and creates a draft release. A pull request that changes the release setup builds the same files unsigned, and a manual run signs and verifies without publishing. `scripts/release_build.sh` builds the files, and `docs/releasing.md` has the steps (AQA-227).
+
 ### Fixed
 
 - Delivery failures had an empty receiver when Alertmanager runs without `--enable-feature=receiver-name-in-metrics` (the default). With `sources.alertmanager` set, aqa now reads the running config and names the receiver when only one uses the failing integration, or lists the candidates, and the fix asks for the flag. The lab's Alertmanager now runs with the flag (AQA-226).

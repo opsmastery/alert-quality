@@ -10,7 +10,7 @@ pytest -q
 ruff check . && ruff format --check .
 ```
 
-There is no hosted CI. `scripts/ci.sh` runs every check on your machine: lint, format, tests and the demo on Python 3.10, 3.11, 3.12 and 3.13 (it needs `uv`). Run it before you open a pull request. To run it on every push, enable the hook once:
+There is no hosted CI: the only workflow builds releases ([docs/releasing.md](docs/releasing.md)). `scripts/ci.sh` runs every check on your machine: lint, format, tests and the demo on Python 3.10, 3.11, 3.12 and 3.13 (it needs `uv`). Run it before you open a pull request. To run it on every push, enable the hook once:
 
 ```bash
 git config core.hooksPath .githooks

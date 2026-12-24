@@ -4,6 +4,10 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+### Changed
+
+- The Dynatrace problems reader is checked against a real record: one problem raised by an anomaly detector and closed, captured from a tenant on Dec 24, 2026, with the Davis event that links it to its detector. Field names, the detector link and the scopes are confirmed. Davis built-in problems, severity, entities, duplicates and muting are still from the documented fields. The docs no longer say the two queries scan 0 bytes: they scanned 36,201 bytes each on a tenant with one problem (AQA-229).
+
 ## [0.1.0-rc.2] - 2026-12-23
 
 ### Release

@@ -3,7 +3,7 @@
 import copy
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -332,6 +332,36 @@ def test_problems_become_firings_tied_to_their_detector():
     assert headers["dt-client-context"] == "aqa" and headers["X-Source"] == "aqa"
     assert headers["Content-Type"] == "application/json"
     assert client.log.queries == 2 and client.log.scanned_bytes == 0
+
+
+CAPTURED_PROBLEMS = fixture("query/davis_problems_closed_result.json")
+CAPTURED_EVENTS = fixture("query/davis_events_closed_result.json")
+
+
+def test_a_captured_problem_becomes_a_firing_tied_to_its_detector():
+    """A real record: the seeded detector raised one problem on Dec 24, 2026, and it closed."""
+
+    def answer(payload):
+        return CAPTURED_PROBLEMS if "dt.davis.problems" in payload["query"] else CAPTURED_EVENTS
+
+    client, transport = _query_client(answer)
+    start = datetime(2026, 12, 24, tzinfo=UTC)
+    firings = read_problems({}, start, start + timedelta(days=1), _rules(), client=client)
+
+    assert len(firings) == 1
+    firing = firings[0]
+    assert firing.rule == SEED and firing.source == "dynatrace"
+    assert firing.labels["problem"] == "P-2612241"
+    assert firing.start == datetime(2026, 12, 24, 21, 23, tzinfo=UTC)
+    assert firing.end == datetime(2026, 12, 24, 21, 36, tzinfo=UTC)
+    # The link the docs promised: problem -> dt.davis.event_ids -> the event's settings object.
+    assert firing.labels["detector_link"] == "event"
+    assert firing.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
+    assert firing.labels["category"] == "CUSTOM_ALERT" and firing.severity == ""
+    assert "entity" not in firing.labels and "detection_class" not in firing.labels
+    assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
+    # Not free of scanning once a problem exists: the capture scanned 36,201 bytes a query.
+    assert client.log.queries == 2 and client.log.scanned_bytes == 72402
 
 
 def test_no_problems_on_the_tenant_sends_one_query():

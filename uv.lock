@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "alert-quality-analyzer"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb", version = "1.5.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },

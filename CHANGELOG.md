@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.1.0-rc.2] - 2026-12-23
+
 ### Release
 
 - Release workflow (`.github/workflows/release.yml`): a `v*` tag builds the sdist and wheel, one SPDX SBOM per archive and `checksums.txt`, signs the checksums as one Sigstore bundle with keyless cosign and creates a draft release. A pull request that changes the release setup builds the same files unsigned, and a manual run signs and verifies without publishing. `scripts/release_build.sh` builds the files, and `docs/releasing.md` has the steps (AQA-227). `checksums.txt` no longer lists itself, which made the first manual run fail at verification.
@@ -57,5 +59,6 @@ First release candidate.
 - Service names were put into signal queries unescaped, so a name with a quote ended the label matcher and the rest was read as PromQL. They are now escaped for a double-quoted PromQL string (AQA-215).
 - `aqa propose --apply` refused a proposal with inhibitions but no rule edits ("no rule file changes to apply"), although it writes inhibitions too. It now applies it, and refuses only a proposal with nothing in it (AQA-216).
 
-[Unreleased]: https://github.com/opsmastery/alert-quality/compare/v0.1.0-rc.1...HEAD
+[Unreleased]: https://github.com/opsmastery/alert-quality/compare/v0.1.0-rc.2...HEAD
+[0.1.0-rc.2]: https://github.com/opsmastery/alert-quality/releases/tag/v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/opsmastery/alert-quality/releases/tag/v0.1.0-rc.1

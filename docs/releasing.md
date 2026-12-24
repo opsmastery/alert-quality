@@ -2,7 +2,7 @@
 
 For maintainers. Releases are built by `.github/workflows/release.yml`. It is the only workflow in this repo: the checks still run on your machine with `scripts/ci.sh`. There is no PyPI package. A release is a set of files on the GitHub release page.
 
-`v0.1.0-rc.1` was tagged before this workflow existed, so its release has no files.
+`v0.1.0-rc.1` was tagged before this workflow existed, so its release has no files. `v0.1.0-rc.2` is the first release built by it.
 
 ## What a release holds
 

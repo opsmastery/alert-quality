@@ -37,5 +37,8 @@ for f in *.tar.gz *.whl; do
 done
 # Sorted by name, so the file is the same on every machine.
 if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi
-LC_ALL=C ls | LC_ALL=C sort | xargs $sum > checksums.txt
+# The list is taken before checksums.txt exists, so the file never lists itself.
+rm -f checksums.txt
+files="$(LC_ALL=C ls | LC_ALL=C sort)"
+echo "$files" | xargs $sum > checksums.txt
 cat checksums.txt

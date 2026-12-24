@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 import duckdb
 
-from .models import DeliveryFailure, Evidence, Firing, Incident, Page
+from .models import DeliveryFailure, Evidence, Firing, Incident, Page, RemoteRule
 from .timeutil import UTC
 
 SCHEMA_VERSION = 1
@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS evidence (
     matchers VARCHAR, source VARCHAR);
 CREATE TABLE IF NOT EXISTS delivery_failures (
     integration VARCHAR, receiver VARCHAR, failed DOUBLE, total DOUBLE);
+CREATE TABLE IF NOT EXISTS remote_rules (
+    rule VARCHAR, source VARCHAR, object_id VARCHAR, created_ts TIMESTAMP, modified_ts TIMESTAMP,
+    body VARCHAR);
 """
 
 
@@ -57,6 +60,7 @@ class Dataset:
     incidents: list[Incident] = field(default_factory=list)
     evidence: list[Evidence] = field(default_factory=list)
     delivery_failures: list[DeliveryFailure] | None = None
+    remote_rules: list[RemoteRule] = field(default_factory=list)
 
     @property
     def days(self) -> float:
@@ -91,7 +95,15 @@ class Store:
 
     def reset(self) -> None:
         """Clear a previous ingest so a re-run never mixes two windows."""
-        for table in ("meta", "firings", "pages", "incidents", "evidence", "delivery_failures"):
+        for table in (
+            "meta",
+            "firings",
+            "pages",
+            "incidents",
+            "evidence",
+            "delivery_failures",
+            "remote_rules",
+        ):
             self.conn.execute(f"DELETE FROM {table}")
 
     # ---- writes ---------------------------------------------------------------------------
@@ -175,6 +187,26 @@ class Store:
                         e.source,
                     ]
                     for e in evidence
+                ],
+            )
+
+    def add_remote_rules(self, rules: list[RemoteRule]) -> None:
+        if rules:
+            skip = ("rule", "source", "object_id", "created", "modified")
+            self.conn.executemany(
+                "INSERT INTO remote_rules VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    [
+                        r.rule,
+                        r.source,
+                        r.object_id,
+                        _naive(r.created),
+                        _naive(r.modified),
+                        json.dumps(
+                            {k: v for k, v in asdict(r).items() if k not in skip}, sort_keys=True
+                        ),
+                    ]
+                    for r in rules
                 ],
             )
 
@@ -268,4 +300,18 @@ class Store:
                     "SELECT * FROM delivery_failures ORDER BY failed DESC, integration, receiver"
                 ).fetchall()
             ]
+        for row in self.conn.execute(
+            "SELECT rule, source, object_id, created_ts, modified_ts, body FROM remote_rules "
+            "ORDER BY source, rule, object_id"
+        ).fetchall():
+            ds.remote_rules.append(
+                RemoteRule(
+                    rule=row[0],
+                    source=row[1],
+                    object_id=row[2],
+                    created=_aware(row[3]),
+                    modified=_aware(row[4]),
+                    **json.loads(row[5]),
+                )
+            )
         return ds

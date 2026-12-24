@@ -1,0 +1,102 @@
+name: release
+
+# A v* tag builds, signs and drafts a release. A pull request that changes
+# the release setup builds the same files without signing or publishing,
+# so the build is proven before a tag. A manual run (workflow_dispatch)
+# builds and signs with keyless cosign, then verifies the bundle, so the
+# signing path is proven before a tag too. It creates no release and
+# uploads nothing.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release_build.sh
+      - pyproject.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.15"
+
+jobs:
+  snapshot:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install uv
+        run: pipx install "uv==${UV_VERSION}"
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - name: Build archives, checksums and SBOMs
+        run: scripts/release_build.sh
+      - name: List artifacts
+        run: ls -l dist
+
+  # Signed dry run. Nothing is published. The signing leaves an entry in
+  # the public Rekor transparency log, as every keyless signature does.
+  dry-run:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless cosign signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install uv
+        run: pipx install "uv==${UV_VERSION}"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - name: Build archives, checksums and SBOMs
+        run: scripts/release_build.sh
+      - name: Sign the checksums as one Sigstore bundle
+        working-directory: dist
+        run: cosign sign-blob --yes --bundle=checksums.txt.sigstore.json checksums.txt
+      - name: Verify the checksums and the bundle
+        working-directory: dist
+        run: |
+          sha256sum -c checksums.txt
+          cosign verify-blob checksums.txt \
+            --bundle checksums.txt.sigstore.json \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # keyless cosign signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install uv
+        run: pipx install "uv==${UV_VERSION}"
+      - name: Test
+        run: |
+          uv venv -q --python 3.12 .venv
+          . .venv/bin/activate
+          uv pip install -q -e ".[dev]"
+          pytest -q
+          aqa demo --out "$RUNNER_TEMP/aqa-demo"
+          test -s "$RUNNER_TEMP/aqa-demo/report.html"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - name: Build archives, checksums and SBOMs
+        run: scripts/release_build.sh "${GITHUB_REF_NAME}"
+      - name: Sign the checksums as one Sigstore bundle
+        working-directory: dist
+        run: cosign sign-blob --yes --bundle=checksums.txt.sigstore.json checksums.txt
+      # Draft first: a person reads the release and publishes it. A tag
+      # with a suffix (v0.1.0-rc.2) is marked as a pre-release.
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pre=""
+          case "${GITHUB_REF_NAME}" in *-*) pre="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" --draft $pre --verify-tag \
+            --title "${GITHUB_REF_NAME}" --notes "Draft. Paste the changelog section here before publishing." \
+            dist/*

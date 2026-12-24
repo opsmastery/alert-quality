@@ -24,7 +24,7 @@ from typing import Protocol
 from .config import Config
 from .ingest.prometheus import Series
 from .models import Incident, service_of
-from .promql import Leaf, Node, PromQLSplitError, SetOp, compare, format_number, leaves, parse
+from .promql import Leaf, Node, PromQLSplitError, SetOp, format_number, leaves, parse
 from .rules import AlertRule
 from .timeutil import format_duration, parse_duration
 
@@ -160,18 +160,40 @@ def _to_grid(series: list[Series], start: datetime, step: float, n: int) -> Leaf
 
 
 def _runs(flags: Iterable[bool]) -> Runs:
+    """Half-open [start, end) index ranges where flags is true."""
+    # bytes() turns each bool into 0 or 1, so the scan for the next change runs in C.
+    b = bytes(flags)
+    n = len(b)
     runs: Runs = []
-    start = None
-    i = -1
-    for i, f in enumerate(flags):
-        if f and start is None:
-            start = i
-        elif not f and start is not None:
-            runs.append((start, i))
-            start = None
-    if start is not None:
-        runs.append((start, i + 1))
+    start = b.find(1)
+    while start >= 0:
+        end = b.find(0, start)
+        if end < 0:
+            runs.append((start, n))
+            break
+        runs.append((start, end))
+        start = b.find(1, end)
     return runs
+
+
+def _threshold_runs(values: list[float | None], op: str, threshold: float | None) -> Runs:
+    """_runs over promql.compare(op, v, threshold) for the samples that exist.
+
+    One comprehension per operator: a call per sample was most of a backtest's time.
+    """
+    if op == ">":
+        flags = [v is not None and v > threshold for v in values]
+    elif op == ">=":
+        flags = [v is not None and v >= threshold for v in values]
+    elif op == "<":
+        flags = [v is not None and v < threshold for v in values]
+    elif op == "<=":
+        flags = [v is not None and v <= threshold for v in values]
+    elif op == "==":
+        flags = [v is not None and v == threshold for v in values]
+    else:
+        flags = [v is not None and v != threshold for v in values]
+    return _runs(flags)
 
 
 def _union(run_lists: Iterable[Runs]) -> Runs:
@@ -235,9 +257,9 @@ def _eval(node: Node, data: dict[int, LeafData], thresholds: dict[int, float | N
         out: Vector = {}
         for key, labels, values in ld.series:
             if node.thresholded:
-                runs = _runs(v is not None and compare(node.op, v, thr) for v in values)
+                runs = _threshold_runs(values, node.op, thr)
             else:
-                runs = _runs(v is not None for v in values)
+                runs = _runs([v is not None for v in values])
             if runs:
                 out[key] = (labels, runs)
         return out

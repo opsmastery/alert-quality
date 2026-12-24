@@ -1,6 +1,6 @@
 [project]
 name = "alert-quality-analyzer"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Grade alert rules with evidence from paging history and propose backtested fixes as pull requests."
 readme = "README.md"
 requires-python = ">=3.10"

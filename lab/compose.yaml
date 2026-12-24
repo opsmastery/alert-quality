@@ -31,7 +31,11 @@ services:
 
   alertmanager:
     image: docker.io/prom/alertmanager:v0.28.1
-    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      # Puts receiver_name on the notification metrics, so the chat-infra failure is named.
+      - --enable-feature=receiver-name-in-metrics
     ports: ["127.0.0.1:19193:9093"]
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro

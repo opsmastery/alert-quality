@@ -1,0 +1,794 @@
+"""The Dynatrace source, from the scrubbed responses in tests/fixtures/dynatrace/."""
+
+import copy
+import json
+import re
+from datetime import timedelta
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from conftest import T0, FakeTransport, make_config
+
+from aqa.config import ConfigError, load_config
+from aqa.ingest import run_ingest
+from aqa.ingest.dynatrace import (
+    DETECTOR_SCHEMA,
+    EVENTS_QUERY,
+    PROBLEMS_QUERY,
+    QUERY_EXECUTE,
+    QUERY_POLL,
+    SETTINGS_OBJECTS,
+    DynatraceClient,
+    base_url,
+    detector_rule,
+    read_detectors,
+    read_problems,
+)
+from aqa.ingest.http import SourceError
+from aqa.models import Firing, Page
+from aqa.pipeline import run
+from aqa.report import render_html
+from aqa.store import Dataset, Store
+from aqa.timeutil import UTC
+
+FIXTURES = Path(__file__).parent / "fixtures" / "dynatrace"
+END = T0 + timedelta(days=7)
+BASE = "https://abc12345.apps.dynatrace.com"
+
+
+def fixture(rel: str):
+    return json.loads((FIXTURES / rel).read_text())
+
+
+def _q(url):
+    return parse_qs(urlparse(url).query)
+
+
+class DtTransport(FakeTransport):
+    """FakeTransport that also takes a POST body, and records method and body per call."""
+
+    def __init__(self, routes):
+        super().__init__(routes)
+        self.requests: list[tuple[str, str, dict | None]] = []
+
+    def __call__(self, url, headers, timeout, body=None):
+        payload = json.loads(body) if body is not None else None
+        self.requests.append(("GET" if body is None else "POST", urlparse(url).path, payload))
+        for prefix, handler in self.routes:
+            if prefix in url:
+                result = handler(url, payload) if callable(handler) else handler
+                self.calls.append((url, headers))
+                if isinstance(result, tuple):
+                    return result
+                return 200, json.dumps(result).encode()
+        return 404, b"not found"
+
+
+def _client(routes):
+    routes = [
+        (prefix, (lambda url, payload, h=handler: h(url)) if callable(handler) else handler)
+        for prefix, handler in routes
+    ]
+    transport = DtTransport(routes)
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    return client, transport
+
+
+def _query_client(answer, extra=()):
+    """A client whose ``query:execute`` is answered by ``answer(payload)``."""
+    transport = DtTransport([(QUERY_EXECUTE, lambda url, payload: answer(payload)), *extra])
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    return client, transport
+
+
+DETECTORS = fixture("platform/settings_davis_anomaly_detectors.json")
+
+
+# ---- definitions (AQA-219) ------------------------------------------------------------------
+def test_detectors_from_the_captured_response():
+    client, transport = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    rules = read_detectors({}, client=client)
+    assert len(rules) == 1
+    r = rules[0]
+    assert r.rule == "tvt seed: checkout errors high"
+    assert r.source == "dynatrace" and r.schema_id == DETECTOR_SCHEMA
+    assert r.object_id == DETECTORS["items"][0]["objectId"]
+    assert r.enabled is True
+    assert r.query == "timeseries sum(tvt.seed.checkout.errors), by: {region}"
+    assert r.query_language == "dql"
+    assert r.analyzer.endswith("StaticThresholdAnomalyDetectionAnalyzer")
+    assert r.threshold == 1000.0 and r.condition == "ABOVE"
+    assert (r.violating_samples, r.sliding_window, r.dealerting_samples) == (3, 5, 5)
+    assert r.alert_on_missing_data is False
+    assert "query" not in r.inputs and r.inputs["threshold"] == "1000"
+    # The tenant returned no owner. The author is kept as the author, never as an owner.
+    assert r.owner == "" and r.author == "user-1@example.com"
+    assert r.event_name == "tvt seed: checkout errors high" and r.event_type == "CUSTOM_ALERT"
+    assert r.created is not None and r.created.tzinfo == UTC and r.created.year == 2026
+
+    url, headers = transport.calls[0]
+    assert url.startswith(BASE + SETTINGS_OBJECTS + "?")
+    q = _q(url)
+    assert q["schemaIds"] == [DETECTOR_SCHEMA] and q["pageSize"] == ["500"]
+    assert "owner" in q["fields"][0] and "value" in q["fields"][0]
+    assert headers["Authorization"] == "Bearer token-for-tests"
+    assert headers["X-Source"] == "aqa"
+
+
+def _detector(
+    i,
+    analyzer="dt.statistics.ui.anomaly_detection.AutoAdaptiveAnomalyDetectionAnalyzer",
+    inputs=None,
+    **value,
+):
+    item = copy.deepcopy(DETECTORS["items"][0])
+    item["objectId"] = f"object-{i}"
+    item["value"]["title"] = f"detector {i:03d}"
+    item["value"]["analyzer"] = {
+        "name": analyzer,
+        "input": [{"key": k, "value": v} for k, v in (inputs or {}).items()],
+    }
+    item["value"].update(value)
+    return item
+
+
+def test_detector_without_a_threshold_keeps_its_query_and_inputs():
+    """An analyzer aqa has not seen (hand-written, unverified shape): nothing is guessed."""
+    item = _detector(
+        1,
+        inputs={
+            "query": "timeseries avg(dt.host.cpu.usage)",
+            "numberOfSignalFluctuations": "1.5",
+            "alertCondition": "ABOVE",
+            "violatingSamples": "three",
+        },
+        enabled=False,
+    )
+    item["owner"] = {"type": "group", "id": "group-payments"}
+    r = detector_rule(item)
+    assert r.threshold is None and r.violating_samples is None
+    assert r.query == "timeseries avg(dt.host.cpu.usage)" and r.enabled is False
+    assert r.inputs == {
+        "alertCondition": "ABOVE",
+        "numberOfSignalFluctuations": "1.5",
+        "violatingSamples": "three",
+    }
+    assert r.owner == "group-payments"
+
+
+def test_detectors_follow_the_page_key_and_sort_by_name():
+    items = [_detector(i, inputs={"query": "timeseries avg(x)"}) for i in (3, 1, 2)]
+
+    def page(url):
+        q = _q(url)
+        if "nextPageKey" in q:
+            assert set(q) == {"nextPageKey"}  # the API refuses other parameters with a key
+            return {"items": items[2:], "totalCount": 3, "pageSize": 2}
+        return {"items": items[:2], "totalCount": 3, "pageSize": 2, "nextPageKey": "k2"}
+
+    client, transport = _client([(SETTINGS_OBJECTS, page)])
+    rules = read_detectors({}, client=client)
+    assert [r.rule for r in rules] == ["detector 001", "detector 002", "detector 003"]
+    assert len(transport.calls) == 2
+
+
+def test_detector_count_mismatch_fails_the_read():
+    body = {"items": DETECTORS["items"], "totalCount": 2, "pageSize": 500}
+    client, _ = _client([(SETTINGS_OBJECTS, body)])
+    with pytest.raises(SourceError, match="read 1 anomaly detectors but the tenant reports 2"):
+        read_detectors({}, client=client)
+
+
+@pytest.mark.parametrize("body", [{"error": {"code": 500}}, [], {"items": None}])
+def test_detector_response_without_items_fails(body):
+    client, _ = _client([(SETTINGS_OBJECTS, body)])
+    with pytest.raises(SourceError, match="no items list"):
+        read_detectors({}, client=client)
+
+
+def test_detector_without_a_title_fails():
+    item = copy.deepcopy(DETECTORS["items"][0])
+    item["value"]["title"] = " "
+    with pytest.raises(SourceError, match="without an objectId or a title"):
+        detector_rule(item)
+
+
+def test_missing_scope_fails_the_run_and_names_no_token():
+    denied = (403, b'{"error":{"code":403,"message":"OAuth token is missing required scope."}}')
+    client, _ = _client([(SETTINGS_OBJECTS, denied)])
+    with pytest.raises(SourceError) as exc:
+        read_detectors({}, client=client)
+    assert "HTTP 403" in str(exc.value) and "token-for-tests" not in str(exc.value)
+
+
+def test_base_url_and_credentials_come_from_the_environment(monkeypatch):
+    monkeypatch.delenv("DT_ENVIRONMENT", raising=False)
+    monkeypatch.delenv("DT_PLATFORM_TOKEN", raising=False)
+    with pytest.raises(SourceError, match="DT_ENVIRONMENT"):
+        base_url({})
+    assert base_url({"environment": "abc12345"}) == BASE
+    monkeypatch.setenv("MY_DT_ENV", "xyz00001")
+    assert base_url({"environment_env": "MY_DT_ENV"}) == "https://xyz00001.apps.dynatrace.com"
+    with pytest.raises(SourceError, match="bare ID"):
+        base_url({"environment": "https://abc12345.apps.dynatrace.com"})
+    with pytest.raises(SourceError, match="https://"):
+        base_url({"url": "http://proxy.internal"})
+    assert base_url({"url": "https://dt-proxy.example.com/"}) == "https://dt-proxy.example.com"
+    with pytest.raises(SourceError, match="DT_PLATFORM_TOKEN is not set"):
+        DynatraceClient.from_config({"environment": "abc12345"})
+    monkeypatch.setenv("DT_PLATFORM_TOKEN", "t")
+    assert DynatraceClient.from_config({"environment": "abc12345"}).http.base_url == BASE
+
+
+def test_ingest_stores_detectors_and_loads_them_back(tmp_path):
+    client, _ = _client(
+        [
+            (SETTINGS_OBJECTS, DETECTORS),
+            (QUERY_EXECUTE, fixture("query/davis_problems_result.json")),
+        ]
+    )
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        summary = run_ingest(cfg, store, T0, END, dynatrace=client)
+        ds = store.load()
+        assert summary.sources == ["dynatrace_detectors", "dynatrace_problems"]
+        assert summary.counts["remote_rules"] == 1
+        assert ds.remote_rules == read_detectors({}, client=client)
+        # A second ingest replaces the first: no duplicates.
+        run_ingest(cfg, store, T0, END, dynatrace=client)
+        assert len(store.load().remote_rules) == 1
+
+
+def test_ingest_fails_whole_when_dynatrace_fails(tmp_path):
+    client, _ = _client([(SETTINGS_OBJECTS, (503, b"unavailable"))])
+    client.http.sleep = lambda s: None
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        with pytest.raises(SourceError):
+            run_ingest(cfg, store, T0, END, dynatrace=client)
+        with pytest.raises(ValueError, match="no ingest found"):
+            store.load()
+
+
+def test_config_knows_the_dynatrace_source(tmp_path):
+    path = tmp_path / "aqa.yaml"
+    path.write_text("sources:\n  dynatrace:\n    environment: abc12345\n")
+    assert load_config(path).get("sources", "dynatrace", "environment") == "abc12345"
+    path.write_text("sources:\n  dynatrase: {}\n")
+    with pytest.raises(ConfigError, match="unknown source"):
+        load_config(path)
+
+
+# ---- problems (AQA-220) ---------------------------------------------------------------------
+# No tenant has returned a problem record: these run on hand-written fixtures that follow the
+# documented fields. See tests/fixtures/dynatrace/unverified/README.md.
+PROBLEMS = fixture("unverified/davis_problems_result.json")
+EVENTS = fixture("unverified/davis_events_result.json")
+EMPTY = fixture("query/davis_problems_result.json")  # captured: a real answer with no records
+SEED = "tvt seed: checkout errors high"
+
+
+def _by_table(payload):
+    return PROBLEMS if "dt.davis.problems" in payload["query"] else EVENTS
+
+
+def _rules():
+    client, _ = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    return read_detectors({}, client=client)
+
+
+def test_problems_become_firings_tied_to_their_detector():
+    client, transport = _query_client(_by_table)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    assert [(f.rule, f.labels["problem"]) for f in firings] == [
+        (SEED, "P-261101"),
+        (SEED, "P-261102"),
+        ("Response time degradation", "P-261103"),
+        ("CPU saturation", "P-261105"),
+        ("Response time degradation", "P-261107"),
+        (SEED, "P-261106"),
+    ]  # P-261104 is a duplicate merged into another problem
+    assert all(f.source == "dynatrace" for f in firings)
+
+    first = firings[0]
+    assert first.start == T0 + timedelta(days=1, hours=10)
+    assert first.end == first.start + timedelta(minutes=12)
+    assert first.labels["detector_link"] == "event"
+    assert first.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
+    assert first.labels["category"] == "CUSTOM_ALERT" and first.severity == ""
+    assert "entity" not in first.labels  # a detector on a split timeseries names no entity
+    # The same detector with no entity is one instance: flapping is counted across problems.
+    assert firings[1].fingerprint == first.fingerprint == firings[5].fingerprint
+
+    active = firings[5]
+    assert active.labels["problem"] == "P-261106" and active.end is None
+
+    slow = firings[2]
+    assert slow.labels["detector_link"] == "none" and "dynatrace_object_id" not in slow.labels
+    assert slow.labels["detection_class"] == "authorless"
+    assert "detection_class" not in first.labels
+    assert slow.severity == "3" and slow.service == "checkout"
+    assert slow.labels["entity"] == "SERVICE-0000000000000001"
+    assert slow.labels["entity_type"] == "SERVICE"
+    assert slow.fingerprint == firings[4].fingerprint != first.fingerprint
+
+    cpu = firings[3]
+    assert cpu.labels["entity"] == "HOST-0000000000000001"  # from the deprecated ID list
+    assert cpu.labels["entity_type"] == "dt.entity.host"
+    assert cpu.labels["muted"] == "true" and cpu.labels["maintenance"] == "true"
+    assert "muted" not in first.labels
+
+    # Read only: two POSTs, both to query:execute, each with a time frame and both limits.
+    assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
+    for (_, _, payload), dql in zip(
+        transport.requests, (PROBLEMS_QUERY, EVENTS_QUERY), strict=True
+    ):
+        assert payload["query"] == f"{dql} | limit 1000"
+        assert payload["defaultTimeframeStart"] == "2026-11-01T00:00:00Z"
+        assert payload["defaultTimeframeEnd"] == "2026-11-08T00:00:00Z"
+        assert payload["maxResultRecords"] == 1000 and payload["defaultScanLimitGbytes"] == 1
+    _, headers = transport.calls[0]
+    assert headers["dt-client-context"] == "aqa" and headers["X-Source"] == "aqa"
+    assert headers["Content-Type"] == "application/json"
+    assert client.log.queries == 2 and client.log.scanned_bytes == 0
+
+
+def test_no_problems_on_the_tenant_sends_one_query():
+    """The captured answer: an empty result is a result, and the events read is skipped."""
+    client, transport = _query_client(lambda payload: EMPTY)
+    assert read_problems({}, T0, END, _rules(), client=client) == []
+    assert len(transport.requests) == 1
+    assert client.log.by_table == {"dt.davis.problems": 0}
+
+
+def test_problem_falls_back_to_the_event_name_when_no_event_names_a_detector():
+    def answer(payload):
+        if "dt.davis.problems" in payload["query"]:
+            return PROBLEMS
+        return {**EVENTS, "result": {**EVENTS["result"], "records": []}}
+
+    client, _ = _query_client(answer)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    seed = [f for f in firings if f.rule == SEED]
+    assert len(seed) == 3 and {f.labels["detector_link"] for f in seed} == {"name"}
+    # Two detectors that set the same event name: the name proves nothing, so no link.
+    twin = _rules() + [detector_rule({**copy.deepcopy(DETECTORS["items"][0]), "objectId": "twin"})]
+    firings = read_problems({}, T0, END, twin, client=client)
+    assert {f.labels["detector_link"] for f in firings} == {"none"}
+
+
+def test_problem_from_a_deleted_detector_keeps_the_object_id_and_no_rule():
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, [], client=client)
+    first = firings[0]
+    assert first.rule == SEED and first.labels["detector_link"] == "none"
+    assert "detection_class" not in first.labels  # a person wrote it, then deleted it
+    assert first.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
+
+
+def test_problems_outside_the_window_are_dropped():
+    client, _ = _query_client(_by_table)
+    start = T0 + timedelta(days=2, hours=12)  # after P-261101 and P-261102 closed
+    firings = read_problems({}, start, start + timedelta(days=2), _rules(), client=client)
+    assert [f.labels["problem"] for f in firings] == ["P-261103", "P-261105", "P-261107"]
+
+
+def test_a_full_page_splits_the_window_and_drops_repeats():
+    records = PROBLEMS["result"]["records"]
+    spans = []
+
+    def answer(payload):
+        if "dt.davis.events" in payload["query"]:
+            return {
+                **EVENTS,
+                "result": {**EVENTS["result"], "records": EVENTS["result"]["records"][:2]},
+            }
+        start, end = payload["defaultTimeframeStart"], payload["defaultTimeframeEnd"]
+        spans.append((start, end))
+        if (start, end) == ("2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"):
+            page = records[:3]  # exactly the limit: there may be more
+        elif start == "2026-11-01T00:00:00Z":
+            page = records[:2]
+        else:
+            page = records[1:2]  # a problem updated on both sides of the split
+        return {**PROBLEMS, "result": {**PROBLEMS["result"], "records": page}}
+
+    client, _ = _query_client(answer)
+    firings = read_problems({"record_limit": 3}, T0, END, _rules(), client=client)
+    assert [f.labels["problem"] for f in firings] == ["P-261101", "P-261102"]
+    assert spans == [
+        ("2026-11-01T00:00:00Z", "2026-11-08T00:00:00Z"),
+        ("2026-11-01T00:00:00Z", "2026-11-04T12:00:00Z"),
+        ("2026-11-04T12:00:00Z", "2026-11-08T00:00:00Z"),
+    ]
+
+
+def test_a_minute_that_fills_the_page_fails():
+    client, _ = _query_client(_by_table)
+    with pytest.raises(SourceError, match="more than 7 records in one minute"):
+        read_problems({"record_limit": 7}, T0, T0 + timedelta(minutes=1), _rules(), client=client)
+
+
+def _with_grail(**grail):
+    body = copy.deepcopy(PROBLEMS)
+    body["result"]["metadata"]["grail"].update(grail)
+    return body
+
+
+def test_a_grail_notification_fails_the_read():
+    note = {"severity": "WARNING", "notificationType": "SCAN_LIMIT_GBYTES", "message": "x"}
+    client, _ = _query_client(lambda payload: _with_grail(notifications=[note]))
+    with pytest.raises(SourceError, match="SCAN_LIMIT_GBYTES.*may be partial"):
+        read_problems({}, T0, END, [], client=client)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ({"state": "FAILED"}, "state FAILED"),
+        ({"state": "RUNNING"}, "state RUNNING"),  # no request token to poll with
+        ({"state": "SUCCEEDED", "result": {}}, "no records list"),
+        ((403, b'{"error":{"code":403,"message":"missing permission"}}'), "HTTP 403"),
+        ((302, b""), "HTTP 302"),
+    ],
+)
+def test_anything_but_a_complete_answer_fails(body, message):
+    client, _ = _query_client(lambda payload: body)
+    with pytest.raises(SourceError, match=message) as exc:
+        read_problems({}, T0, END, [], client=client)
+    assert "token-for-tests" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"event.id": None},
+        {"event.start": None},
+        {"event.name": ""},
+        {"event.status": "CLOSED", "event.end": None},
+    ],
+)
+def test_a_problem_missing_what_a_firing_needs_fails(change):
+    body = copy.deepcopy(PROBLEMS)
+    body["result"]["records"][0].update(change)
+    client, _ = _query_client(lambda payload: body if "problems" in payload["query"] else EVENTS)
+    with pytest.raises(SourceError, match="Dynatrace problem"):
+        read_problems({}, T0, END, [], client=client)
+
+
+def test_a_running_query_is_polled_until_it_finishes():
+    polls = []
+
+    def poll(url, payload):
+        polls.append(_q(url))
+        return {"state": "RUNNING", "requestToken": "tok"} if len(polls) < 2 else EMPTY
+
+    running = {"state": "RUNNING", "progress": 10, "requestToken": "tok"}
+    client, transport = _query_client(lambda payload: running, extra=[(QUERY_POLL, poll)])
+    assert read_problems({}, T0, END, [], client=client) == []
+    assert [m for m, _, _ in transport.requests] == ["POST", "GET", "GET"]
+    assert polls[0]["request-token"] == ["tok"]
+
+
+def test_ingest_stores_problems_and_reports_scanned_bytes(tmp_path):
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (
+                QUERY_EXECUTE,
+                lambda url, payload: (
+                    _with_grail(scannedBytes=1200) if "problems" in payload["query"] else EVENTS
+                ),
+            ),
+        ]
+    )
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        summary = run_ingest(cfg, store, T0, END, dynatrace=client)
+        ds = store.load()
+    assert summary.sources == ["dynatrace_detectors", "dynatrace_problems"]
+    assert summary.counts["firings"] == 6 and summary.counts["dynatrace_queries"] == 2
+    assert summary.counts["dynatrace_scanned_bytes"] == 1200
+    assert len(ds.firings) == 6 and {f.source for f in ds.firings} == {"dynatrace"}
+    assert ds.firings[0].labels["problem"] == "P-261101"
+
+
+def test_problems_can_be_turned_off(tmp_path):
+    client, transport = _client([(SETTINGS_OBJECTS, DETECTORS)])
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345", "problems": False}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        summary = run_ingest(cfg, store, T0, END, dynatrace=client)
+    assert summary.sources == ["dynatrace_detectors"]
+    assert all(method == "GET" for method, _, _ in transport.requests)
+
+
+def test_the_only_post_path_in_the_source_is_query_execute():
+    source = (Path(__file__).parent.parent / "src/aqa/ingest/dynatrace.py").read_text()
+    assert source.count("post_json(") == 1 and "post_json(\n            QUERY_EXECUTE" in source
+
+
+# ---- authorless detection (AQA-221) ---------------------------------------------------------
+def _dataset(pages=(), sources=("dynatrace_detectors", "dynatrace_problems")):
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, _rules(), client=client)
+    return Dataset(
+        T0, END, list(sources), firings=firings, pages=list(pages), remote_rules=_rules()
+    )
+
+
+def test_davis_built_in_problems_are_listed_as_authorless_with_no_owner():
+    report = run(_dataset(), make_config())
+    rows = report["authorless_detection"]
+    assert [r["rule"] for r in rows] == ["Response time degradation", "CPU saturation"]
+    slow, cpu = rows
+    assert slow["owner"] is None and cpu["owner"] is None
+    assert (slow["firings"], slow["pages"], slow["instances"]) == (2, 2, 1)
+    assert slow["actioned"] is None and slow["actionable_rate"] is None  # nothing to judge with
+    assert slow["sources"] == ["SLOWDOWN"] and slow["services"] == ["checkout"]
+    assert slow["entities"] == ["SERVICE-0000000000000001"]
+    assert cpu["entities"] == ["HOST-0000000000000001"] and cpu["firings"] == 1
+    assert report["summary"]["authorless_rules"] == 2
+
+    by_rule = {r["rule"]: r for r in report["rules"]}
+    assert by_rule["Response time degradation"]["detection_class"] == "authorless"
+    assert by_rule["Response time degradation"]["teams"] == []  # no invented team either
+    assert by_rule[SEED]["detection_class"] == ""  # a person wrote this detector
+
+    findings = [f for f in report["findings"] if f["detector"] == "authorless_detection"]
+    assert [f["rule"] for f in findings] == ["CPU saturation", "Response time degradation"]
+    assert all(f["change"] is None for f in findings)  # nothing to edit, nothing proposed
+    assert "2 firing(s) on 1 entity(ies)" in findings[1]["summary"]
+    assert "unknown" in findings[1]["summary"] and "no owner" in findings[1]["summary"]
+
+    html = render_html(report)
+    assert "<h2>Authorless detection</h2>" in html
+    assert "<td class='dim'>none</td>" in html
+
+
+def test_authorless_actioned_counts_come_from_pages():
+    start = T0 + timedelta(days=2, hours=14)
+    pages = [
+        Page(
+            "PD1",
+            "Response time degradation",
+            "Response time degradation",
+            "checkout",
+            "",
+            start + timedelta(minutes=1),
+            start + timedelta(minutes=3),
+            start + timedelta(minutes=40),
+            "high",
+            notes=["rolled back the deploy"],
+        ),
+        Page(
+            "PD2",
+            "Response time degradation",
+            "Response time degradation",
+            "checkout",
+            "",
+            T0 + timedelta(days=4, hours=3, minutes=1),
+            None,
+            T0 + timedelta(days=4, hours=3, minutes=10),
+            "high",
+        ),
+    ]
+    ds = _dataset(pages, sources=("dynatrace_detectors", "dynatrace_problems", "pagerduty"))
+    report = run(ds, make_config())
+    slow = report["authorless_detection"][0]
+    assert slow["rule"] == "Response time degradation"
+    assert (slow["firings"], slow["pages"]) == (2, 2)
+    assert slow["actioned"] is not None and slow["actionable_rate"] is not None
+    assert slow["actioned"] == round(slow["actionable_rate"] * 2)
+    assert slow["owner"] is None
+    finding = next(
+        f
+        for f in report["findings"]
+        if f["rule"] == slow["rule"] and f["detector"] == "authorless_detection"
+    )
+    assert f"{slow['actioned']} of 2 page(s) were actioned" in finding["summary"]
+
+
+def test_no_authorless_section_without_authorless_alerts():
+    ds = _dataset()
+    ds.firings = [f for f in ds.firings if f.rule == SEED]
+    report = run(ds, make_config())
+    assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
+    assert "Authorless detection" not in render_html(report)
+
+
+# ---- shared evidence (AQA-222) --------------------------------------------------------------
+def test_the_source_stays_at_two_reads(tmp_path):
+    """Detector settings and problems, nothing else: aqa is not a second Dynatrace client.
+
+    Usage evidence (who reads which signal, what it costs) is tvt's to collect. aqa takes it
+    from tvt's export file when that exists, never from the tenant.
+    """
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (QUERY_EXECUTE, lambda url, payload: _by_table(payload)),
+        ]
+    )
+    client = DynatraceClient(BASE, "token-for-tests", transport=transport, sleep=lambda s: None)
+    cfg = make_config({"sources": {"dynatrace": {"environment": "abc12345"}}})
+    with Store(tmp_path / "a.duckdb") as store:
+        run_ingest(cfg, store, T0, END, dynatrace=client)
+    assert {(m, p) for m, p, _ in transport.requests} == {
+        ("GET", SETTINGS_OBJECTS),
+        ("POST", QUERY_EXECUTE),
+    }
+    tables = {
+        payload["query"].split("|")[0].strip()
+        for m, _, payload in transport.requests
+        if m == "POST"
+    }
+    assert tables == {"fetch dt.davis.problems", "fetch dt.davis.events"}
+
+    source = (Path(__file__).parent.parent / "src/aqa/ingest/dynatrace.py").read_text()
+    paths = set(re.findall(r'"(/platform/[^"]+)"', source))
+    assert paths == {SETTINGS_OBJECTS, QUERY_EXECUTE, QUERY_POLL}
+    assert set(re.findall(r"fetch ([a-z_.]+)", source)) == {"dt.davis.problems", "dt.davis.events"}
+
+
+# ---- honest limits (AQA-223) ----------------------------------------------------------------
+def _short_firings(rule, n, offset_min=0, **labels):
+    """``n`` firings two hours apart that each clear in two minutes: the self-resolving shape."""
+    labels = {"alertname": rule, **labels}
+    out = []
+    for i in range(n):
+        start = T0 + timedelta(hours=2 * i + 1, minutes=offset_min)
+        out.append(
+            Firing(rule, f"fp-{rule}", labels, start, start + timedelta(minutes=2), "dynatrace")
+        )
+    return out
+
+
+def test_a_dql_detector_is_analysed_for_noise_only_and_gets_no_proposal():
+    seed = _rules()[0]
+    adaptive = detector_rule(
+        _detector(
+            7,
+            inputs={
+                "query": "timeseries avg(dt.host.cpu.usage)",
+                "numberOfSignalFluctuations": "1",
+            },
+        )
+    )
+    firings = _short_firings(SEED, 8, dynatrace_object_id=seed.object_id)
+    firings += _short_firings("PromRule", 8, offset_min=37, team="db")
+    ds = Dataset(
+        T0,
+        END,
+        ["dynatrace_detectors", "dynatrace_problems"],
+        firings=firings,
+        remote_rules=[seed, adaptive],
+    )
+    report = run(ds, make_config())
+
+    by_rule = {r["rule"]: r for r in report["rules"]}
+    assert by_rule[SEED]["analysis"] == "noise_only"
+    assert by_rule[SEED]["definition"]["threshold"] == 1000.0
+    assert by_rule[SEED]["definition"]["query"].startswith("timeseries sum(")
+    assert by_rule[SEED]["definition"]["owner"] is None
+    assert by_rule["PromRule"]["analysis"] == "full" and by_rule["PromRule"]["definition"] is None
+
+    listed = {n["rule"]: n for n in report["noise_only"]}
+    assert set(listed) == {SEED, "detector 007"}
+    assert "defined in DQL" in listed[SEED]["reason"]
+    assert "cannot fetch the data behind a DQL query" in listed[SEED]["reason"]
+    assert "no backtest and no threshold proposal" in listed[SEED]["reason"]
+    assert listed[SEED]["firings"] == 8
+    # A detector that never fired is still listed, with what aqa could read of it.
+    assert listed["detector 007"]["firings"] == 0
+    assert "no fixed threshold" in listed["detector 007"]["reason"]
+    assert report["summary"]["noise_only_rules"] == 2
+    assert any("2 rule(s) analysed for noise only" in note for note in report["notes"])
+
+    # The noise is still measured and reported: only the proposal is withheld.
+    findings = [f for f in report["findings"] if f["rule"] == SEED]
+    assert [f["detector"] for f in findings] == ["self_resolving"]
+    assert findings[0]["change"] is None and findings[0]["backtest"] is None
+    assert "Analysed for noise only: no change is proposed." in findings[0]["fix"]
+    assert "cannot fetch the data behind a DQL query" in findings[0]["fix"]
+    assert "Not backtested" not in findings[0]["fix"]  # one reason, the true one
+    prom = next(f for f in report["findings"] if f["rule"] == "PromRule")
+    assert "Analysed for noise only" not in prom["fix"]
+    assert report["backtests"] == {}
+
+    html = render_html(report)
+    assert "<h2>Analysed for noise only</h2>" in html and "ABOVE 1000" in html
+
+
+def test_authorless_and_deleted_detectors_are_noise_only_with_their_own_reason():
+    client, _ = _query_client(_by_table)
+    firings = read_problems({}, T0, END, [], client=client)  # no detector on the tenant
+    ds = Dataset(T0, END, ["dynatrace_detectors", "dynatrace_problems"], firings=firings)
+    report = run(ds, make_config())
+    listed = {n["rule"]: n for n in report["noise_only"]}
+    assert "no longer on the tenant" in listed[SEED]["reason"]
+    assert listed[SEED]["definition"] is None
+    assert "Built-in detection with no rule behind it" in listed["CPU saturation"]["reason"]
+    # The authorless finding keeps its own fix text.
+    authorless = [f for f in report["findings"] if f["detector"] == "authorless_detection"]
+    assert authorless and all("Analysed for noise only" not in f["fix"] for f in authorless)
+
+
+def test_a_report_without_vendor_rules_lists_none():
+    ds = Dataset(
+        T0, END, ["alertmanager_archive"], firings=_short_firings("PromRule", 8, team="db")
+    )
+    report = run(ds, make_config())
+    assert report["noise_only"] == [] and report["summary"]["noise_only_rules"] == 0
+    assert all(r["analysis"] == "full" for r in report["rules"])
+    assert "Analysed for noise only" not in render_html(report)
+
+
+# ---- docs, example config and CLI (AQA-224) -------------------------------------------------
+def test_ingest_help_has_a_source_dynatrace_line(capsys):
+    from aqa.cli import build_parser
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["ingest", "-h"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--source {dynatrace}" in text
+    assert "--source dynatrace reads anomaly detectors and problems" in text
+    assert "DT_ENVIRONMENT and DT_PLATFORM_TOKEN" in text
+
+
+def test_source_flag_runs_dynatrace_alone_without_a_config_file(tmp_path, monkeypatch, capsys):
+    from aqa import cli
+    from aqa.ingest import dynatrace as dt
+
+    transport = DtTransport(
+        [
+            (SETTINGS_OBJECTS, lambda url, payload: DETECTORS),
+            (QUERY_EXECUTE, lambda url, payload: _by_table(payload)),
+        ]
+    )
+    monkeypatch.setattr(dt, "no_redirect_transport", transport)
+    monkeypatch.setenv("DT_ENVIRONMENT", "abc12345")
+    monkeypatch.setenv("DT_PLATFORM_TOKEN", "token-for-tests")
+    monkeypatch.chdir(tmp_path)  # no aqa.yaml here
+    args = ["ingest", "--source", "dynatrace", "--db", "a.duckdb"]
+    args += ["--since", "2026-11-01T00:00:00Z", "--until", "2026-11-08T00:00:00Z"]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "from dynatrace_detectors, dynatrace_problems" in out
+    assert "Dynatrace: 2 DQL query(ies), 0 bytes scanned" in out
+    assert "token-for-tests" not in out
+    assert transport.calls[0][0].startswith(BASE)
+
+    # With a config, --source keeps that source's block and drops the others.
+    (tmp_path / "aqa.yaml").write_text(
+        "sources:\n  dynatrace: {problems: false}\n  pagerduty: {token_env: NOT_SET}\n"
+    )
+    assert cli.main(args) == 0
+    assert "from dynatrace_detectors\n" in capsys.readouterr().out
+
+    monkeypatch.delenv("DT_PLATFORM_TOKEN")
+    assert cli.main(args) == 1
+    assert "DT_PLATFORM_TOKEN is not set" in capsys.readouterr().err
+
+
+def test_the_example_config_and_init_sample_load(tmp_path):
+    example = Path(__file__).parent.parent / "examples" / "aqa-dynatrace.yaml"
+    cfg = load_config(example)
+    assert cfg.get("sources", "dynatrace", "token_env") == "DT_PLATFORM_TOKEN"
+    assert cfg.rule_files() == []
+    text = example.read_text()
+    assert "dt0" not in text  # no token, not even a fake one
+
+    from aqa.config import SAMPLE_CONFIG
+
+    assert "# dynatrace:" in SAMPLE_CONFIG
+    (tmp_path / "aqa.yaml").write_text(
+        SAMPLE_CONFIG.replace("  # dynatrace:", "  dynatrace:").replace(
+            "  #   token_env: DT_PLATFORM_TOKEN", "    token_env: DT_PLATFORM_TOKEN"
+        )
+    )
+    assert (
+        load_config(tmp_path / "aqa.yaml").get("sources", "dynatrace", "token_env")
+        == "DT_PLATFORM_TOKEN"
+    )

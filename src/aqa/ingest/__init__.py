@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from ..config import Config, ConfigError
 from ..store import Store
 from ..timeutil import UTC, iso, parse_duration, parse_time
-from .alertmanager import ingest_silences, read_webhook_archive
+from .alertmanager import ingest_silences, read_webhook_archive, receivers_by_integration
+from .dynatrace import DynatraceClient, read_detectors, read_problems
 from .files import read_evidence, read_incidents_csv
 from .grafana_oncall import GrafanaOnCallClient, ingest_grafana_oncall
 from .http import SourceError
@@ -65,6 +66,7 @@ def run_ingest(
     opsgenie: OpsgenieClient | None = None,
     grafana_oncall: GrafanaOnCallClient | None = None,
     incident_io: IncidentIoClient | None = None,
+    dynatrace: DynatraceClient | None = None,
 ) -> IngestSummary:
     sources_conf = cfg.get("sources") or {}
     summary = IngestSummary(window_start, window_end)
@@ -94,7 +96,12 @@ def run_ingest(
     summary.counts["firings"] = len(firings)
 
     if prometheus is not None:
-        failures = ingest_delivery_failures(prometheus, window_start, window_end)
+        receivers = None
+        if sources_conf.get("alertmanager"):
+            receivers = receivers_by_integration(
+                sources_conf["alertmanager"], transport=alertmanager_transport
+            )
+        failures = ingest_delivery_failures(prometheus, window_start, window_end, receivers)
         store.set_delivery_failures(failures)
         summary.sources.append("prometheus_delivery")
         summary.counts["delivery_failures"] = len(failures)
@@ -157,6 +164,22 @@ def run_ingest(
         store.add_incidents(incidents)
         summary.sources.append("incident_io")
         summary.counts["incidents"] = summary.counts.get("incidents", 0) + len(incidents)
+
+    dt_conf = sources_conf.get("dynatrace")
+    if dt_conf is not None or dynatrace is not None:
+        dt_conf = dt_conf or {}
+        dynatrace = dynatrace or DynatraceClient.from_config(dt_conf)
+        detectors = read_detectors(dt_conf, client=dynatrace)
+        store.add_remote_rules(detectors)
+        summary.sources.append("dynatrace_detectors")
+        summary.counts["remote_rules"] = len(detectors)
+        if dt_conf.get("problems", True):
+            problems = read_problems(dt_conf, window_start, window_end, detectors, client=dynatrace)
+            store.add_firings(problems)
+            summary.sources.append("dynatrace_problems")
+            summary.counts["firings"] = summary.counts.get("firings", 0) + len(problems)
+            summary.counts["dynatrace_queries"] = dynatrace.log.queries
+            summary.counts["dynatrace_scanned_bytes"] = dynatrace.log.scanned_bytes
 
     if not summary.sources:
         raise ConfigError("no sources configured: set at least one under `sources:` in aqa.yaml")

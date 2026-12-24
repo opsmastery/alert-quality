@@ -8,7 +8,7 @@ aqa reads your alert and paging history, measures which alerts are worth waking 
 
 It judges and repairs alert *rules*. It doesn't group, route or silence alerts, and it never changes anything on its own.
 
-- **Ingest** (read-only): the Alertmanager webhook archive or the Prometheus `ALERTS` series, PagerDuty incidents and log entries, Opsgenie alerts, Grafana OnCall alert groups, Alertmanager silences, incident.io incidents or an incident CSV, and an evidence feed (deploys, tickets, runbook runs).
+- **Ingest** (read-only): the Alertmanager webhook archive or the Prometheus `ALERTS` series, PagerDuty incidents and log entries, Opsgenie alerts, Grafana OnCall alert groups, Alertmanager silences, incident.io incidents or an incident CSV, and an evidence feed (deploys, tickets, runbook runs). Dynatrace anomaly detectors and problems, analysed for noise only ([sources](docs/sources.md#dynatrace)).
 - **Measure** every rule: pages, actionable rate, self-resolve rate, short-lived share, flap bursts, time to acknowledge, after-hours pages and incident coverage. Each rule gets a grade and a confidence.
 - **Detect**: never actioned, self-resolving, flapping, duplicate, delivery failures and thresholds inside the metric's normal range. Findings are rolled up per rule, with the number of instances.
 - **Backtest**: fetch each rule's history once, then simulate a grid of thresholds, `for` and `keep_firing_for` settings in memory. Compound rules (`and`, `or`, `unless`) are evaluated whole, with lead-time credit. A setting is only recommended if it still catches every incident the current one caught.
@@ -30,7 +30,7 @@ The demo runs the full pipeline on synthetic data built from the lab cases: a fl
 Install the release candidate from its tag (Python 3.10 or later):
 
 ```bash
-uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.1"
+uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.2"
 ```
 
 Then:

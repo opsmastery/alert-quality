@@ -1,0 +1,8 @@
+file	status	bytes	request
+platform/settings_davis_anomaly_detectors.json	200	1373	GET https://abc12345.apps.dynatrace.com/platform/classic/environment-api/v2/settings/objects
+platform/schema_davis_anomaly_detectors.json	200	7237	GET https://abc12345.apps.dynatrace.com/platform/classic/environment-api/v2/settings/schemas/builtin:davis.anomaly-detectors
+platform/classic_problems.json	403	117	GET https://abc12345.apps.dynatrace.com/platform/classic/environment-api/v2/problems
+platform/classic_events.json	403	115	GET https://abc12345.apps.dynatrace.com/platform/classic/environment-api/v2/events
+platform/bucket_definitions.json	200	8588	GET https://abc12345.apps.dynatrace.com/platform/storage/management/v1/bucket-definitions
+query/davis_problems_result.json	200	-	POST https://abc12345.apps.dynatrace.com/platform/storage/query/v1/query:execute
+query/davis_events_result.json	200	-	POST https://abc12345.apps.dynatrace.com/platform/storage/query/v1/query:execute

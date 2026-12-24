@@ -30,7 +30,7 @@ The demo runs the full pipeline on synthetic data built from the lab cases: a fl
 Install the release candidate from its tag (Python 3.10 or later):
 
 ```bash
-uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.1"
+uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.2"
 ```
 
 Then:

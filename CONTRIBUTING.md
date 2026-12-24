@@ -31,3 +31,11 @@ The maintainer runs `scripts/ci.sh` on each pull request before merging.
 Never include real alert history, customer data or credentials in issues, tests or fixtures. Synthetic data is enough.
 
 The Dynatrace fixtures in `tests/fixtures/dynatrace/` are recorded responses with every tenant value replaced. Before committing a new one, run `python scripts/dtscrub.py scrub` on the raw capture and `python scripts/dtscrub.py check`. The test suite fails on a fixture that still holds a token, a real email or a real environment ID.
+
+## Vendor parity rule
+
+The opsmastery tools share one list of supported observability vendors. When an adapter in any opsmastery tool gets a new vendor, every other opsmastery tool with vendor adapters is updated in the same pass: code, specs, docs, tests, vendor lists, and README or support matrices.
+
+- In aqa, alert and paging sources live in `src/aqa/ingest/`, one module per source, and are documented in `docs/sources.md`.
+- If a vendor does not apply to this tool, the docs say so, with the reason, in the same pass. "Not yet" is not a reason.
+- A PR that adds a vendor links the matching PRs in the other opsmastery repos.

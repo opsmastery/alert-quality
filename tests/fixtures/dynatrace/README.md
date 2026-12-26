@@ -14,8 +14,9 @@ The files come from a platform-only SaaS trial tenant, captured Dec 20, 2026 wit
 | `platform/schema_davis_anomaly_detectors.json` | The settings schema `builtin:davis.anomaly-detectors`, version 1.0.16 |
 | `platform/classic_problems.json`, `platform/classic_events.json` | The 403 a platform token gets from the classic Problems and Events APIs |
 | `platform/bucket_definitions.json` | Record counts of the Davis event buckets: all zero |
-| `query/davis_problems_*.json`, `query/davis_events_*.json` | The DQL requests and their answers: no records, 0 bytes scanned |
+| `query/davis_problems_request.json`, `query/davis_problems_result.json`, and the same for `davis_events` | The DQL requests and their answers on Dec 20: no records, 0 bytes scanned |
+| `query/davis_problems_closed_result.json`, `query/davis_events_closed_result.json` | Captured Dec 24, 2026, after the seeded detector fired once: one closed problem and the Davis event behind it, 36,201 bytes scanned each |
 
 One hand edit after scrubbing: `platform/bucket_definitions.json` keeps the three Davis event buckets out of 32.
 
-The tenant has never raised a Davis problem or event, so no captured file shows what a problem record looks like. The problem and event records in `unverified/` are hand-written from Dynatrace's documented field list. Its README lists what they assume.
+The tenant has raised one problem, a custom alert from the seeded detector. Nothing captured shows a Davis built-in problem, a severity, an affected entity, a duplicate or a muted problem. The records in `unverified/` are hand-written from Dynatrace's documented field list to cover those. Its README lists what they assume.

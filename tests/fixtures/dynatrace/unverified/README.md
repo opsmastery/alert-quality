@@ -2,13 +2,19 @@
 
 Hand-written. No tenant returned these records.
 
-The trial tenant behind the captured fixtures has never raised a Davis problem or event, so there is nothing to record. These files follow the field list in Dynatrace's Semantic Dictionary (Davis problems and Davis events) as read on Dec 20, 2026, inside the envelope that a real `query:execute` answer has (`../query/davis_problems_result.json`).
+These files follow the field list in Dynatrace's Semantic Dictionary (Davis problems and Davis events) as read on Dec 20, 2026, inside the envelope that a real `query:execute` answer has.
 
-What is assumed and not yet seen on a tenant:
+Confirmed since by a capture (Dec 24, 2026, `../query/davis_problems_closed_result.json` and `../query/davis_events_closed_result.json`):
 
-- The field names of a problem record and their types, including timestamps as RFC 3339 text.
-- `event.end` being absent or null while a problem is `ACTIVE`.
+- The field names of a custom alert's problem record and their types, with timestamps as RFC 3339 text.
+- `event.end` being absent while a problem is `ACTIVE`.
 - That an event raised by an anomaly detector carries `dt.settings.object_id` and `dt.settings.schema_id`, and that `dt.davis.event_ids` on the problem lists it.
-- The format of `event.id` and `display_id`. The values here are made up.
+- The format of `event.id` and `display_id` (`P-2612241`, the same value in both).
 
-Replace these with a scrubbed capture as soon as a tenant with problems is available (`scripts/capture-dynatrace-fixtures.sh`).
+Still assumed and not yet seen on a tenant:
+
+- Davis built-in problems, which no settings object raised.
+- `event.severity`, affected entities (`smartscape.affected_entities`, `affected_entity_ids`) and `root_cause_entity_id`.
+- Duplicate, muted and under-maintenance problems.
+
+These files stay because the tests for those cases need them. Replace them when a tenant with a monitored host or service is captured (`scripts/capture-dynatrace-fixtures.sh`).

@@ -62,3 +62,17 @@ The seeded metric `tvt.seed.checkout.errors` was sent above the detector's thres
 | Severity, affected entities, duplicates, muting | Not seen. A custom alert on a split timeseries sets no `event.severity` and names no entity. | Docs only |
 
 `aqa ingest --source dynatrace` on the tenant: 1 rule, 1 firing, 2 queries, 72,402 bytes scanned. `test_a_captured_problem_becomes_a_firing_tied_to_its_detector` pins the same reading offline.
+
+## Update, Dec 28, 2026: mute status, and still no built-in problem
+
+A OneAgent host joined the tenant on Dec 27. The reader's own two queries were sent again on Dec 28 with the read-only token, then one more query for every field of the Davis events in the window. Nothing was written, and no new fixture came out of it: the tenant has raised no Davis built-in problem.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Has the tenant raised a Davis built-in problem? | No. `dt.davis.problems` still holds one problem, the custom alert of Dec 24. `dt.davis.events` holds 17 events: the custom alert's, nine `CUSTOM_INFO` events sent through the events API, and seven `WARNING` events from OneAgent (process restarts on the host). None of the seven opened a problem. | Read Dec 28, not kept as files |
+| Is `dt.davis.mute.status` absent on a problem nobody muted? | No. The problem and its event both carry `NOT_MUTED`. Dynatrace's field list gives `MUTED` as the only example, and the reader took any value as muted, so it labelled the captured problem `muted`. Fixed: only `MUTED` is read as muted. | Captured Dec 24 (`query/davis_problems_closed_result.json`), read again Dec 28 |
+| What do the OneAgent events show of the fields still read from docs? | On events, not on a problem: `smartscape.affected_entities` is a list of `{name, id, type}` records. The ID has the Grail type `smartscape_id` and is written like a classic entity ID (`PROCESS-` and 16 hex digits), and the type is upper case (`PROCESS`). No event has an `event.severity`, all are `NOT_MUTED` and none is under maintenance. | Read Dec 28, not kept as files |
+| Is the DQL read billed? | The reader's two queries scanned 21,503 bytes (`dt.davis.problems`) and 53,134 bytes (`dt.davis.events`), 74,637 for the run. | Read Dec 28 |
+| Severity, affected entities on a problem, a duplicate, a muted problem, maintenance | Still not seen. `dt.davis.is_duplicate` and `maintenance.is_under_maintenance` are booleans, `false` on the captured problem. | Docs only for the positive cases |
+
+`test_only_a_muted_status_marks_a_problem_muted` pins the mute reading on the captured record. The hand-written records in `tests/fixtures/dynatrace/unverified/` now carry `NOT_MUTED` where they are not muted, as a real record does.

@@ -317,7 +317,9 @@ def test_problems_become_firings_tied_to_their_detector():
     assert cpu.labels["entity"] == "HOST-0000000000000001"  # from the deprecated ID list
     assert cpu.labels["entity_type"] == "dt.entity.host"
     assert cpu.labels["muted"] == "true" and cpu.labels["maintenance"] == "true"
-    assert "muted" not in first.labels
+    # Every other record carries NOT_MUTED, as a real one does: only the muted one is labelled.
+    assert [f.labels["problem"] for f in firings if "muted" in f.labels] == ["P-261105"]
+    assert [f.labels["problem"] for f in firings if "maintenance" in f.labels] == ["P-261105"]
 
     # Read only: two POSTs, both to query:execute, each with a time frame and both limits.
     assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
@@ -359,9 +361,40 @@ def test_a_captured_problem_becomes_a_firing_tied_to_its_detector():
     assert firing.labels["dynatrace_object_id"] == DETECTORS["items"][0]["objectId"]
     assert firing.labels["category"] == "CUSTOM_ALERT" and firing.severity == ""
     assert "entity" not in firing.labels and "detection_class" not in firing.labels
+    # Nobody muted it, and the record says so with a value: the field is not absent.
+    record = CAPTURED_PROBLEMS["result"]["records"][0]
+    assert record["dt.davis.mute.status"] == "NOT_MUTED"
+    assert record["maintenance.is_under_maintenance"] is False
+    assert record["dt.davis.is_duplicate"] is False
+    assert "muted" not in firing.labels and "maintenance" not in firing.labels
     assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
     # Not free of scanning once a problem exists: the capture scanned 36,201 bytes a query.
     assert client.log.queries == 2 and client.log.scanned_bytes == 72402
+
+
+@pytest.mark.parametrize(
+    ("status", "muted"),
+    [
+        ("NOT_MUTED", False),  # captured: what a tenant returns for a problem nobody muted
+        ("MUTED", True),  # from Dynatrace's docs: no muted problem has been captured
+        ("muted", True),
+        ("", False),
+        (None, False),
+        ("SOMETHING_ELSE", False),  # a status aqa does not know is not read as muted
+    ],
+)
+def test_only_a_muted_status_marks_a_problem_muted(status, muted):
+    """``dt.davis.mute.status`` is a status, not a flag: having a value proves nothing."""
+    body = copy.deepcopy(CAPTURED_PROBLEMS)
+    body["result"]["records"][0]["dt.davis.mute.status"] = status
+
+    def answer(payload):
+        return body if "dt.davis.problems" in payload["query"] else CAPTURED_EVENTS
+
+    client, _ = _query_client(answer)
+    start = datetime(2026, 12, 24, tzinfo=UTC)
+    (firing,) = read_problems({}, start, start + timedelta(days=1), _rules(), client=client)
+    assert firing.labels.get("muted") == ("true" if muted else None)
 
 
 def test_no_problems_on_the_tenant_sends_one_query():

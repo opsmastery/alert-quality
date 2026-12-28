@@ -19,4 +19,4 @@ The files come from a platform-only SaaS trial tenant, captured Dec 20, 2026 wit
 
 One hand edit after scrubbing: `platform/bucket_definitions.json` keeps the three Davis event buckets out of 32.
 
-The tenant has raised one problem, a custom alert from the seeded detector. Nothing captured shows a Davis built-in problem, a severity, an affected entity, a duplicate or a muted problem. The records in `unverified/` are hand-written from Dynatrace's documented field list to cover those. Its README lists what they assume.
+The tenant has raised one problem, a custom alert from the seeded detector. Nothing captured shows a Davis built-in problem, a severity, an affected entity, a duplicate or a muted problem. The captured problem does show what a problem nobody muted carries: `dt.davis.mute.status` is `NOT_MUTED`, not absent. A second read on Dec 28, 2026, with a OneAgent host on the tenant, found the same one problem and added no file. The records in `unverified/` are hand-written from Dynatrace's documented field list to cover those. Its README lists what they assume.

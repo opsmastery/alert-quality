@@ -10,11 +10,12 @@ Confirmed since by a capture (Dec 24, 2026, `../query/davis_problems_closed_resu
 - `event.end` being absent while a problem is `ACTIVE`.
 - That an event raised by an anomaly detector carries `dt.settings.object_id` and `dt.settings.schema_id`, and that `dt.davis.event_ids` on the problem lists it.
 - The format of `event.id` and `display_id` (`P-2612241`, the same value in both).
+- `dt.davis.mute.status` on a problem nobody muted: `NOT_MUTED`, not absent. The records here that are not muted now carry it, and the reader no longer takes any value as muted.
 
 Still assumed and not yet seen on a tenant:
 
 - Davis built-in problems, which no settings object raised.
 - `event.severity`, affected entities (`smartscape.affected_entities`, `affected_entity_ids`) and `root_cause_entity_id`.
-- Duplicate, muted and under-maintenance problems.
+- Duplicate, muted and under-maintenance problems, and `MUTED` as the value a muted problem carries.
 
 These files stay because the tests for those cases need them. Replace them when a tenant with a monitored host or service is captured (`scripts/capture-dynatrace-fixtures.sh`).

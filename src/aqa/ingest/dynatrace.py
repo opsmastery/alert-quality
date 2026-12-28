@@ -7,8 +7,9 @@ Two reads, both with a platform token:
   ``value.analyzer.input``. Captured from a tenant.
 - Problems come from DQL on ``dt.davis.problems``, joined to ``dt.davis.events`` for the
   detector that raised each one. The only POST is ``query:execute``, which starts a read.
-  Written from Dynatrace's documented fields: no tenant with problems has been captured, so
-  this half is unverified.
+  Checked against one captured problem, a custom alert. Davis built-in problems, severity,
+  affected entities, a duplicate and a muted problem are still from Dynatrace's documented
+  fields.
 
 See docs/adr/0003-dynatrace-on-a-platform-token.md and docs/sources.md.
 """
@@ -298,6 +299,12 @@ def _truthy(value) -> bool:
     return value is True or str(value).lower() == "true"
 
 
+def _muted(value) -> bool:
+    """Whether ``dt.davis.mute.status`` says muted. The field is not a flag: a problem nobody
+    muted carries ``NOT_MUTED`` (captured). ``MUTED`` is the documented value, not yet seen."""
+    return str(value or "").strip().upper() == "MUTED"
+
+
 def _strings(value) -> list[str]:
     if isinstance(value, list):
         return [str(v) for v in value if v not in (None, "")]
@@ -398,7 +405,7 @@ def problem_firing(
             "detector_link": link,
         }
     )
-    if record.get("dt.davis.mute.status"):
+    if _muted(record.get("dt.davis.mute.status")):
         labels["muted"] = "true"
     if _truthy(record.get("maintenance.is_under_maintenance")):
         labels["maintenance"] = "true"

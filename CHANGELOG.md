@@ -6,6 +6,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Changed
 
+- The oldest supported Python is now 3.11, up from 3.10. Python 3.10 can no longer install new versions: stay on v0.1.0-rc.2 or move to 3.11 or later. The local CI now runs on 3.11, 3.12, 3.13, 3.14 and 3.15. Timestamp parsing relies on `datetime.fromisoformat`, which reads a `Z` suffix and any number of fraction digits from 3.11 on, so the 3.10 workaround is gone. Results do not change (AQA-232).
 - The Dynatrace problems reader is checked against a real record: one problem raised by an anomaly detector and closed, captured from a tenant on Dec 24, 2026, with the Davis event that links it to its detector. Field names, the detector link and the scopes are confirmed. Davis built-in problems, severity, entities, duplicates and muting are still from the documented fields. The docs no longer say the two queries scan 0 bytes: they scanned 36,201 bytes each on a tenant with one problem (AQA-229).
 
 ### Fixed

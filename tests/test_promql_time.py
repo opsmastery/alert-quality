@@ -94,7 +94,7 @@ def test_unbalanced_brackets_raise():
 
 
 def test_parse_time_accepts_any_fraction_length():
-    # Go drops trailing zeros; Python 3.10 only parses 3 or 6 fraction digits on its own.
+    # Go drops trailing zeros, so any count from 1 to 9 arrives.
     for frac, micro in (
         ("1", 100000),
         ("98", 980000),

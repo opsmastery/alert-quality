@@ -21,11 +21,9 @@ import random
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-
-UTC = timezone.utc  # datetime.UTC needs Python 3.11; tests run on 3.10
 
 DATA = Path(os.environ.get("AQA_LAB_DATA", "/data"))
 SD_FILE = DATA / "sd" / "billing.json"

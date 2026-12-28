@@ -68,3 +68,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 
 - [x] AQA-225 Lab ground truth: CPUHigh is not expected to flap on the live lab
 - [x] AQA-226 Delivery failures: name the receiver from the Alertmanager config when the metrics don't
+
+## Maintenance
+
+- [x] AQA-232 Raise the Python floor to 3.11 and run the local CI on 3.11 to 3.15

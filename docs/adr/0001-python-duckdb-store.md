@@ -8,7 +8,7 @@ The spec picks Python for the core and CLI (same ecosystem as Incident Replay Be
 
 ## Decision
 
-- Python 3.10+, two core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). HTTP uses the standard library, so there is no `requests`, `pandas` or `click`.
+- Python 3.11+ (the floor was raised from 3.10 on Dec 28, 2026), two core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). HTTP uses the standard library, so there is no `requests`, `pandas` or `click`.
 - `aqa ingest` writes one DuckDB file for one window. It clears the file first and writes the window last: a store without a window is an unfinished ingest, and `aqa report` refuses it.
 - Analysis loads the store into dataclasses and works in Python. The data for one team's 30 days fits in memory easily, and plain Python keeps results deterministic.
 - Any source failure fails the run. No sample data outside `aqa demo`.

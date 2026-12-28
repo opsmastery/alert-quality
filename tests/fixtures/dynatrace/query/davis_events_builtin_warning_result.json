@@ -1,0 +1,239 @@
+{
+  "state": "SUCCEEDED",
+  "progress": 100,
+  "result": {
+    "records": [
+      {
+        "timestamp": "2026-12-28T15:28:55.611000000Z",
+        "event.type": "WARNING",
+        "event.category": "WARNING",
+        "dt.davis.mute.status": "NOT_MUTED",
+        "event.group_label": "Warning",
+        "dt.openpipeline.pipelines": [
+          "davis.events:default"
+        ],
+        "dt.davis.impact_level": "Infrastructure",
+        "rca_engine": "platform",
+        "maintenance.is_under_maintenance": false,
+        "dt.openpipeline.source": "oneagent",
+        "event.provider": "ONEAGENT",
+        "host.name": "host-1",
+        "dt.smartscape.host": "HOST-0000000000000001",
+        "event.kind": "DAVIS_EVENT",
+        "dt.event.correlation_id": "00000000000000000000000000000001",
+        "event.end": "2026-12-28T15:28:51.170000000Z",
+        "event.status": "CLOSED",
+        "dt.smartscape_source.type": "HOST",
+        "smartscape.affected_entities": [
+          {
+            "name": "host-1",
+            "id": "HOST-0000000000000001",
+            "type": "HOST"
+          }
+        ],
+        "event.evidence_type": "OSI_HIGH_CPU",
+        "dt.query": "timeseries cpu_usage=avg(dt.host.cpu.usage) , by: { dt.entity.host } , filter: { dt.entity.host==\"HOST-0000000000000001\"}",
+        "dt.smartscape_source.id": "HOST-0000000000000001",
+        "event.name": "CPU Saturation",
+        "dt.davis.timeout": "0",
+        "event.description": "CPU usage above 95%",
+        "event.status_transition": "RECOVERED",
+        "event.id": "0000000000000000001_1798470480128",
+        "event.start": "2026-12-28T15:08:00.128000000Z"
+      },
+      {
+        "timestamp": "2026-12-28T18:27:08.631000000Z",
+        "dt.event.correlation_id": "00000000000000000000000000000002",
+        "event.category": "WARNING",
+        "dt.davis.mute.status": "NOT_MUTED",
+        "event.end": "2026-12-28T18:27:03.211000000Z",
+        "event.group_label": "Warning",
+        "event.status": "CLOSED",
+        "dt.davis.impact_level": "Infrastructure",
+        "rca_engine": "platform",
+        "dt.smartscape_source.type": "HOST",
+        "smartscape.affected_entities": [
+          {
+            "name": "host-1",
+            "id": "HOST-0000000000000001",
+            "type": "HOST"
+          }
+        ],
+        "event.evidence_type": "OSI_HIGH_CPU",
+        "host.name": "host-1",
+        "dt.query": "timeseries cpu_usage=avg(dt.host.cpu.usage) , by: { dt.entity.host } , filter: { dt.entity.host==\"HOST-0000000000000001\"}",
+        "event.kind": "DAVIS_EVENT",
+        "dt.smartscape_source.id": "HOST-0000000000000001",
+        "dt.smartscape.host": "HOST-0000000000000001",
+        "event.name": "CPU Saturation",
+        "event.provider": "ONEAGENT",
+        "dt.davis.timeout": "0",
+        "maintenance.is_under_maintenance": false,
+        "event.description": "CPU usage above 95%",
+        "event.type": "WARNING",
+        "event.status_transition": "RECOVERED",
+        "event.id": "0000000000000000002_1798480690299",
+        "event.start": "2026-12-28T17:58:10.299000000Z",
+        "dt.openpipeline.source": "oneagent",
+        "dt.openpipeline.pipelines": [
+          "davis.events:default"
+        ]
+      }
+    ],
+    "types": [
+      {
+        "indexRange": [
+          0,
+          1
+        ],
+        "mappings": {
+          "timestamp": {
+            "type": "timestamp"
+          },
+          "event.type": {
+            "type": "string"
+          },
+          "event.category": {
+            "type": "string"
+          },
+          "dt.davis.mute.status": {
+            "type": "string"
+          },
+          "event.group_label": {
+            "type": "string"
+          },
+          "dt.openpipeline.pipelines": {
+            "type": "array",
+            "types": [
+              {
+                "indexRange": [
+                  0,
+                  0
+                ],
+                "mappings": {
+                  "element": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          },
+          "dt.davis.impact_level": {
+            "type": "string"
+          },
+          "rca_engine": {
+            "type": "string"
+          },
+          "maintenance.is_under_maintenance": {
+            "type": "boolean"
+          },
+          "dt.openpipeline.source": {
+            "type": "string"
+          },
+          "event.provider": {
+            "type": "string"
+          },
+          "host.name": {
+            "type": "string"
+          },
+          "dt.smartscape.host": {
+            "type": "smartscape_id"
+          },
+          "event.kind": {
+            "type": "string"
+          },
+          "dt.event.correlation_id": {
+            "type": "uid"
+          },
+          "event.end": {
+            "type": "timestamp"
+          },
+          "event.status": {
+            "type": "string"
+          },
+          "dt.smartscape_source.type": {
+            "type": "string"
+          },
+          "smartscape.affected_entities": {
+            "type": "array",
+            "types": [
+              {
+                "indexRange": [
+                  0,
+                  0
+                ],
+                "mappings": {
+                  "element": {
+                    "type": "record",
+                    "types": [
+                      {
+                        "mappings": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "smartscape_id"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "event.evidence_type": {
+            "type": "string"
+          },
+          "dt.query": {
+            "type": "string"
+          },
+          "dt.smartscape_source.id": {
+            "type": "smartscape_id"
+          },
+          "event.name": {
+            "type": "string"
+          },
+          "dt.davis.timeout": {
+            "type": "long"
+          },
+          "event.description": {
+            "type": "string"
+          },
+          "event.status_transition": {
+            "type": "string"
+          },
+          "event.id": {
+            "type": "string"
+          },
+          "event.start": {
+            "type": "timestamp"
+          }
+        }
+      }
+    ],
+    "metadata": {
+      "grail": {
+        "analysisTimeframe": {
+          "end": "2026-12-28T18:58:07.067196388Z",
+          "start": "2026-12-25T18:58:07.067196388Z"
+        },
+        "canonicalQuery": "fetch dt.davis.events, from:now() - 3d\n| sort timestamp\n| limit 1000",
+        "dqlVersion": "V1_0",
+        "executionTimeMilliseconds": 35,
+        "locale": "und",
+        "notifications": [],
+        "query": "fetch dt.davis.events, from: now()-3d | sort timestamp asc | limit 1000",
+        "queryId": "00000000-0000-4000-8000-000000000001",
+        "sampled": false,
+        "scannedBytes": 45919,
+        "scannedDataPoints": 0,
+        "scannedRecords": 40,
+        "timezone": "Z"
+      }
+    }
+  }
+}

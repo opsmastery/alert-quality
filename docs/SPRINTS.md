@@ -43,7 +43,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 - [x] AQA-223 Honest limits: a detector whose metric data aqa cannot fetch (DQL-defined detectors) is reported as "analysed for noise only", with the reason, and gets no backtest or threshold proposal
 - [x] AQA-224 Docs, CHANGELOG, an example config and a `--source dynatrace` line in the CLI help
 - [x] AQA-229 Capture a real Dynatrace problem: the seeded detector fired once on the trial tenant, and the reader is tested against the scrubbed record
-- [ ] AQA-230 Capture a Davis built-in problem: severity, affected entities, duplicates and muting, scrubbed, with the reader tested against it. Checked Dec 28, 2026: a OneAgent host is on the trial tenant and has raised process restart events and no problem. Nothing to capture yet
+- [ ] AQA-230 Capture a Davis built-in problem: severity, affected entities, duplicates and muting, scrubbed, with the reader tested against it. Checked Dec 28, 2026: a OneAgent host is on the trial tenant and has raised process restart and CPU Saturation events, all with the category `WARNING`, and no problem. The two CPU Saturation events are captured as a fixture and show a built-in event's affected entity. Still nothing to capture for a built-in problem, its severity, a duplicate or a muted record
 - [x] AQA-231 Mute status: a problem nobody muted carries `dt.davis.mute.status` `NOT_MUTED`, and the reader labelled it `muted`. Only `MUTED` is read as muted
 
 ## Review fixes (Dec 2026)

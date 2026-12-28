@@ -138,6 +138,29 @@ def test_tenant_has_no_davis_records_and_the_queries_scanned_nothing():
         assert grail["scannedBytes"] == 0 and grail["notifications"] == []
 
 
+def test_built_in_warning_events_open_no_problem_and_name_their_host():
+    """Captured Dec 28, 2026: OneAgent raised CPU Saturation twice and no problem followed."""
+    result = _json("query/davis_events_builtin_warning_result.json")
+    assert result["state"] == "SUCCEEDED"
+    assert result["result"]["metadata"]["grail"]["notifications"] == []
+    records = result["result"]["records"]
+    assert [r["event.name"] for r in records] == ["CPU Saturation"] * 2
+    for record in records:
+        assert record["event.kind"] == "DAVIS_EVENT" and record["event.provider"] == "ONEAGENT"
+        # A warning, not a problem category: nothing in dt.davis.problems came of it.
+        assert record["event.category"] == "WARNING" and record["event.type"] == "WARNING"
+        assert record["event.status"] == "CLOSED" and record["event.end"] > record["event.start"]
+        # No settings object raised it, so no event query of the reader returns it.
+        assert "dt.settings.object_id" not in record
+        assert "event.severity" not in record
+        assert record["dt.davis.mute.status"] == "NOT_MUTED"
+        assert record["maintenance.is_under_maintenance"] is False
+        assert record["smartscape.affected_entities"] == [
+            {"name": "host-1", "id": "HOST-0000000000000001", "type": "HOST"}
+        ]
+        assert "affected_entity_ids" not in record
+
+
 def test_index_lists_every_request():
     lines = (FIXTURES / "index.tsv").read_text().splitlines()
     assert lines[0].split("\t") == ["file", "status", "bytes", "request"]

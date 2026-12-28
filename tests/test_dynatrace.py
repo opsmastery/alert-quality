@@ -20,8 +20,10 @@ from aqa.ingest.dynatrace import (
     QUERY_POLL,
     SETTINGS_OBJECTS,
     DynatraceClient,
+    _entities,
     base_url,
     detector_rule,
+    event_detectors,
     read_detectors,
     read_problems,
 )
@@ -178,6 +180,19 @@ def test_detector_count_mismatch_fails_the_read():
     client, _ = _client([(SETTINGS_OBJECTS, body)])
     with pytest.raises(SourceError, match="read 1 anomaly detectors but the tenant reports 2"):
         read_detectors({}, client=client)
+
+
+def test_a_captured_built_in_event_names_its_host_and_no_detector():
+    """Real records: two CPU Saturation warnings from OneAgent on Dec 28, 2026. They opened no
+    problem, so they prove the entity field of a built-in event, not a built-in problem."""
+    records = fixture("query/davis_events_builtin_warning_result.json")["result"]["records"]
+    assert len(records) == 2
+    for record in records:
+        assert _entities(record) == [
+            {"id": "HOST-0000000000000001", "type": "HOST", "name": "host-1"}
+        ]
+    # No settings object raised them: they tie no problem to a detector.
+    assert event_detectors(records) == {}
 
 
 @pytest.mark.parametrize("body", [{"error": {"code": 500}}, [], {"items": None}])

@@ -11,6 +11,7 @@ Confirmed since by a capture (Dec 24, 2026, `../query/davis_problems_closed_resu
 - That an event raised by an anomaly detector carries `dt.settings.object_id` and `dt.settings.schema_id`, and that `dt.davis.event_ids` on the problem lists it.
 - The format of `event.id` and `display_id` (`P-2612241`, the same value in both).
 - `dt.davis.mute.status` on a problem nobody muted: `NOT_MUTED`, not absent. The records here that are not muted now carry it, and the reader no longer takes any value as muted.
+- On a Davis built-in event (Dec 28, 2026, `../query/davis_events_builtin_warning_result.json`): `smartscape.affected_entities` as a list of `name`, `id` and `type`, with no `affected_entity_ids` beside it. This is an event that opened no problem, so the same field on a problem record is still assumed.
 
 Still assumed and not yet seen on a tenant:
 

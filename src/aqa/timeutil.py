@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
-
-UTC = timezone.utc
+from datetime import UTC, datetime, timedelta
 
 _DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h|d|w|y)")
 _UNIT_SECONDS = {
@@ -70,13 +68,8 @@ def parse_time(value: str | datetime | int | float | None) -> datetime | None:
     text = str(value).strip()
     if text.startswith("0001-01-01"):
         return None
-    if text.endswith("Z"):
-        text = text[:-1] + "+00:00"
-    # Python 3.10's fromisoformat takes exactly 3 or 6 fraction digits. Go (Alertmanager,
-    # Prometheus) drops trailing zeros, so any count from 1 to 9 arrives: pad or trim to 6.
-    match = re.match(r"^(.*T[^.]*)\.(\d+)(.*)$", text)
-    if match:
-        text = f"{match.group(1)}.{match.group(2)[:6].ljust(6, '0')}{match.group(3)}"
+    # Go (Alertmanager, Prometheus) drops trailing zeros, so 1 to 9 fraction digits arrive.
+    # fromisoformat takes any count and a ``Z`` suffix, and cuts digits past microseconds.
     parsed = datetime.fromisoformat(text)
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 

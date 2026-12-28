@@ -27,7 +27,7 @@ The demo runs the full pipeline on synthetic data built from the lab cases: a fl
 
 ## Use it on your own alerts
 
-Install the release candidate from its tag (Python 3.10 or later):
+Install the release candidate from its tag (Python 3.11 or later):
 
 ```bash
 uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.2"
@@ -72,7 +72,7 @@ Credentials come from environment variables named in the config (`token_env`), n
 
 ## Requirements
 
-Python 3.10 or later. Core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). `promtool` is used to check proposed rule files when it is on your PATH.
+Python 3.11 or later. Core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). `promtool` is used to check proposed rule files when it is on your PATH.
 
 ## License
 

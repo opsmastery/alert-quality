@@ -570,22 +570,29 @@ def authorless_rows(analysis: Analysis) -> list[dict]:
     by_rule = analysis.events_by_rule()
     rows = []
     for stats in analysis.rules.values():
-        if stats.detection_class != AUTHORLESS:
+        every = by_rule.get(stats.rule, [])
+        # Counted per firing: a name can also hold firings a rule or a setting raised, and
+        # those are left out of the row and counted in ``other_firings``.
+        evs = [e for e in every if e.labels.get("detection_class") == AUTHORLESS]
+        if not evs:
             continue
-        evs = by_rule.get(stats.rule, [])
+        pages = [e for e in evs if e.paged]
+        judged = [e for e in pages if e.actioned is not None]
+        actioned = sum(1 for e in pages if e.actioned)
         rows.append(
             {
                 "rule": stats.rule,
                 "owner": None,
                 "sources": sorted({e.labels.get("category", "") for e in evs} - {""}),
                 "entities": sorted({e.labels["entity"] for e in evs if e.labels.get("entity")}),
-                "services": stats.services,
-                "instances": stats.instances,
-                "firings": stats.firings,
-                "pages": stats.pages,
-                "actioned": stats.actioned if stats.actionable_rate is not None else None,
-                "actionable_rate": stats.actionable_rate,
-                "confidence": stats.confidence,
+                "services": sorted({e.service for e in evs if e.service}),
+                "instances": len({e.fingerprint for e in evs}),
+                "firings": len(evs),
+                "pages": len(pages),
+                "actioned": actioned if judged else None,
+                "actionable_rate": round(actioned / len(judged), 3) if judged else None,
+                "confidence": stats.confidence if pages else "unknown",
+                "other_firings": len(every) - len(evs),
             }
         )
     rows.sort(key=lambda r: (-r["firings"], r["rule"]))
@@ -601,6 +608,12 @@ def authorless_detection(analysis: Analysis) -> list[Finding]:
         else:
             acted = f"{row['actioned']} of {row['pages']} page(s) were actioned"
         where = f" on {len(row['entities'])} entity(ies)" if row["entities"] else ""
+        shared = ""
+        if row["other_firings"]:
+            shared = (
+                f" {row['other_firings']} more firing(s) under this name have a rule or a "
+                "setting behind them and are not counted here."
+            )
         out.append(
             Finding(
                 detector="authorless_detection",
@@ -609,7 +622,7 @@ def authorless_detection(analysis: Analysis) -> list[Finding]:
                 summary=(
                     f"Raised by built-in detection, not by a rule a person wrote: "
                     f"{row['firings']} firing(s){where} in the window, and {acted}. "
-                    "It has no rule file and no owner."
+                    f"It has no rule file and no owner.{shared}"
                 ),
                 fix=(
                     "Nothing to edit. Ask the team that runs the affected service to adopt it "

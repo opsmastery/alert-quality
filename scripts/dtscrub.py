@@ -6,11 +6,12 @@
 
 A capture names the tenant, its users and its hosts. ``scrub`` replaces each with a stable fake
 value: the same input always maps to the same output across files, so references between
-fixtures still line up. That covers Davis event IDs, event correlation IDs and the entity ID
-inside a settings object ID. ``check`` fails if a file still holds a token, an email outside
-example.com, an environment ID other than the fake one, an entity ID or an IP address that is
-not a fake one. The test suite runs the same check on
-every committed fixture. The fake values match the ones tvt's Dynatrace fixtures use.
+fixtures still line up. That covers Davis event IDs, event correlation IDs and tags, and the
+entity ID and the object's own UUID inside a settings object ID. ``check`` fails if a file
+still holds a token, an email outside example.com, an environment ID other than the fake one,
+or an entity ID, an IP address, a Davis event ID, a correlation ID or tag, or a UUID inside a
+settings object ID that is not a fake one. The test suite runs the same check on every
+committed fixture. The fake values match the ones tvt's Dynatrace fixtures use.
 
 ``scrub`` reads DT_ENVIRONMENT and DT_ACCOUNT_UUID to know which values to hide. Neither is
 printed.
@@ -53,6 +54,9 @@ CORRELATION_RE = re.compile(r'"(dt\.event\.correlation_id)"(\s*:\s*)"([0-9A-Fa-f
 # A settings object ID is base64. One scoped to an entity holds that entity's type and ID.
 SETTINGS_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])vu9U3hXa3q0[A-Za-z0-9_-]{20,}")
 SCOPE_RE = re.compile(rb"([A-Z][A-Z_]{2,40})(\x00.)([0-9A-F]{16})", re.S)
+# The object's own UUID inside a settings object ID, and an event's correlation tag.
+UUID_BYTES_RE = re.compile(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+TAG_RE = re.compile(r'"(dt\.event\.correlation_tag)"(\s*:\s*)"0x([0-9A-Fa-f]{16,64})"')
 HOST_LIST_RE = re.compile(r'"(host\.name|dt\.host\.name)"(\s*:\s*)\[([^\]]*)\]')
 _VALUE = r'(\s*:\s*)"((?:[^"\\]|\\.)*)"'
 HOST_KEY_RE = re.compile(
@@ -103,8 +107,17 @@ class Scrubber:
             return f"{kind}-{hexid}"
         return self._fake("entity:" + kind, f"{kind}-{hexid}", lambda n: f"{kind}-{n:016X}")
 
+    def _uuid(self, value: str) -> str:
+        """The fake for one UUID, the same in plain text and inside a settings object ID."""
+        low = value.lower()
+        if low in (self.account, FAKE_ACCOUNT):
+            return FAKE_ACCOUNT
+        if FAKE_NAME_RE.match(low):
+            return low
+        return self._fake("uuid", low, lambda n: f"00000000-0000-4000-8000-{n:012d}")
+
     def _settings_id(self, m: re.Match) -> str:
-        """A settings object ID with the entity in its scope replaced, re-encoded."""
+        """A settings object ID with the entity in its scope and its UUID replaced, re-encoded."""
         value = m.group(0)
         try:
             raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
@@ -117,7 +130,9 @@ class Scrubber:
             fake = self._entity(s.group(1).decode(), s.group(3).decode())
             return s.group(1) + s.group(2) + fake.rsplit("-", 1)[1].encode()
 
-        return base64.urlsafe_b64encode(SCOPE_RE.sub(scope, raw)).decode().rstrip("=")
+        raw = SCOPE_RE.sub(scope, raw)
+        raw = UUID_BYTES_RE.sub(lambda u: self._uuid(u.group(0).decode()).encode(), raw)
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
     def scrub(self, text: str) -> str:
         text = TOKEN_RE.sub(FAKE_TOKEN, text)
@@ -134,15 +149,7 @@ class Scrubber:
 
         text = EMAIL_RE.sub(email, text)
 
-        def uuid(m: re.Match) -> str:
-            low = m.group(0).lower()
-            if low in (self.account, FAKE_ACCOUNT):
-                return FAKE_ACCOUNT
-            if FAKE_NAME_RE.match(low):
-                return low
-            return self._fake("uuid", low, lambda n: f"00000000-0000-4000-8000-{n:012d}")
-
-        text = UUID_RE.sub(uuid, text)
+        text = UUID_RE.sub(lambda m: self._uuid(m.group(0)), text)
 
         text = ENTITY_RE.sub(lambda m: self._entity(m.group(1), m.group(2)), text)
         text = SETTINGS_ID_RE.sub(self._settings_id, text)
@@ -163,6 +170,15 @@ class Scrubber:
             return f'"{m.group(1)}"{m.group(2)}"{fake}"'
 
         text = CORRELATION_RE.sub(correlation, text)
+
+        def tag(m: re.Match) -> str:
+            value = m.group(3).lower()
+            if value.startswith("00000000"):
+                return m.group(0)
+            fake = self._fake("tag", value, lambda n: f"{n:032x}")
+            return f'"{m.group(1)}"{m.group(2)}"0x{fake}"'
+
+        text = TAG_RE.sub(tag, text)
 
         def ip(m: re.Match) -> str:
             v = m.group(0)
@@ -223,6 +239,14 @@ def check(text: str, env: str = "", account: str = "") -> list[str]:
             continue
         if any(not s.group(3).startswith(b"00000000") for s in SCOPE_RE.finditer(raw)):
             out.add("entity: an entity ID inside a settings object ID")
+        if any(not FAKE_NAME_RE.match(u.decode()) for u in UUID_BYTES_RE.findall(raw)):
+            out.add("settings: an object UUID inside a settings object ID")
+    if any(not m.group(3).startswith("00000000") for m in TAG_RE.finditer(text)):
+        out.add("event: a correlation tag other than a fake one")
+    if any(not m.group(3).startswith("00000000") for m in CORRELATION_RE.finditer(text)):
+        out.add("event: a correlation ID other than a fake one")
+    if any(not m.group(1).lstrip("-").startswith("00000000") for m in EVENT_ID_RE.finditer(text)):
+        out.add("event: a Davis event ID other than a fake one")
     for m in IP_RE.findall(text):
         if m not in ("0.0.0.0", "127.0.0.1") and not m.startswith("192.0.2."):
             out.add("ip: an address outside 192.0.2.0/24")

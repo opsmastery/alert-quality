@@ -63,6 +63,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 - [x] AQA-217 Release candidate v0.1.0-rc.1: changelog section, install from the tag, local CI in CONTRIBUTING
 - [x] AQA-228 Release candidate v0.1.0-rc.2: version, changelog section, install from the tag
 - [x] AQA-227 Release workflow: signed checksums, SBOMs and a draft release from a tag, with an unsigned build on pull requests and a signed dry run by hand
+- [x] AQA-233 Install from the release files: the README installs the wheel from the release page and names `git`, and the release guide has a clean install check, run on v0.1.0-rc.2
 
 ## Lab run fixes (Dec 2026)
 

@@ -276,6 +276,7 @@ def test_apply_refuses_an_empty_proposal(tmp_path):
         apply_proposal(prop, tmp_path, "b", runner=runner)
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
 def test_apply_refuses_a_dirty_tree(tmp_path):
     repo = tmp_path / "r"
     repo.mkdir()

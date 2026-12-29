@@ -73,3 +73,4 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 ## Maintenance
 
 - [x] AQA-232 Raise the Python floor to 3.11 and run the local CI on 3.11 to 3.15
+- [x] AQA-235 `test_apply_refuses_a_dirty_tree` is skipped when `git` is not installed, like the two tests next to it

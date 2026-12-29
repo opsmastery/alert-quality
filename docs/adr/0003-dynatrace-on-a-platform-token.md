@@ -108,3 +108,15 @@ Three reads are kept, each as a problems file and an events file under `tests/fi
 **Scrubbing.** `scripts/dtscrub.py` now replaces Davis event IDs, `dt.event.correlation_id` values, the entity ID inside a settings object ID and host names given as a list. These were hand edits on Dec 28. The check also fails on an entity ID or an IP address that is not a fake one. In the six new files the counts of the host name, IP addresses, entity IDs, the environment ID and the account are all 0. One process name was hidden with `--hide`. Nothing else was edited by hand.
 
 Still not seen on a tenant, and still read from Dynatrace's documented fields with hand-written records behind the tests: `event.severity`, `root_cause_entity_id`, a duplicate, `MUTED`, and a built-in problem with no settings object behind it (AQA-233).
+
+## Update, Dec 29, 2026: three limits of the settings link
+
+Found on a second read of the reader change above. None of the three has been seen on a tenant. The tests run on hand-written records.
+
+| Case | Before | Now |
+|---|---|---|
+| A detector sets the same event name as a policy's problem | The name fallback ran first and tied the problem to the detector | The event's settings object wins. The name fallback runs only when no event names a settings object |
+| A settings schema other than `builtin:os-services-monitoring` | Read as written by a person, with nothing said | Read the same way. The report's reason says aqa has not been checked against that schema and assumes somebody configured it |
+| One rule name with policy-raised firings and firings with nothing behind them | The name left the authorless list, with nothing said | The same. The reason gives the count of firings with no setting behind them and says they are not in the authorless list |
+
+The authorless list is still per rule name. Counting the firings with nothing behind them in that list, apart from the others under the name, is not done.

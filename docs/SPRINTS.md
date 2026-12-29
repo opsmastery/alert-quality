@@ -46,6 +46,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 - [x] AQA-230 Capture a problem OneAgent raised: affected entities, mute status and maintenance, scrubbed, with the reader tested against it. Captured Dec 29, 2026 in three states: events held back under a maintenance window, a problem active, and the same problem closed. An OS services monitoring policy on the monitored host raised it, so it is not built-in detection with no settings object behind it. The reader listed it as authorless: fixed, it now names the policy's settings object. The problem carries no `event.severity` and no `root_cause_entity_id`. What is still unseen moved to AQA-233
 - [x] AQA-231 Mute status: a problem nobody muted carries `dt.davis.mute.status` `NOT_MUTED`, and the reader labelled it `muted`. Only `MUTED` is read as muted
 - [ ] AQA-233 Capture what no problem on the trial tenant has shown: `event.severity`, `root_cause_entity_id`, a duplicate (`dt.davis.is_duplicate` true), a muted problem (`dt.davis.mute.status` `MUTED`: a maintenance window did not set it) and a built-in problem with no settings object behind it. Their tests still run on hand-written records
+- [x] AQA-236 Settings link, follow-ups from the AQA-230 review: the event's settings object wins over a detector with the same event name, a schema no capture has shown is named as unseen in the report, and a rule name shared by a policy and built-in detection says how many firings have nothing behind them
 
 ## Review fixes (Dec 2026)
 

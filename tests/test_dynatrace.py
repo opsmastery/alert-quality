@@ -1,6 +1,7 @@
 """The Dynatrace source, from the scrubbed responses in tests/fixtures/dynatrace/."""
 
 import copy
+import dataclasses
 import json
 import re
 from datetime import datetime, timedelta
@@ -18,6 +19,7 @@ from aqa.ingest.dynatrace import (
     PROBLEMS_QUERY,
     QUERY_EXECUTE,
     QUERY_POLL,
+    SEEN_SETTINGS_SCHEMAS,
     SETTINGS_OBJECTS,
     DynatraceClient,
     _entities,
@@ -25,6 +27,7 @@ from aqa.ingest.dynatrace import (
     detector_rule,
     event_detectors,
     event_settings,
+    problem_firing,
     read_detectors,
     read_problems,
 )
@@ -524,6 +527,84 @@ def test_a_policy_raised_problem_is_noise_only_and_not_authorless():
     assert OS_POLICY_SCHEMA in listed[UNDESIRABLE]["reason"]
     assert "does not read" in listed[UNDESIRABLE]["reason"]
     assert listed[UNDESIRABLE]["definition"] is None and listed[UNDESIRABLE]["firings"] == 3
+
+
+def test_the_settings_link_wins_over_a_detector_with_the_same_event_name():
+    """A detector may set the event name a policy's problem has. The event says who raised it."""
+    namesake = dataclasses.replace(_rules()[0], event_name=UNDESIRABLE)
+    firings, _, _ = _captured("active", rules=[namesake])
+    for problem in ("P-2612281", "P-2612291", "P-2612292"):
+        f = firings[problem]
+        assert f.rule == UNDESIRABLE and f.labels["detector_link"] == "settings"
+        assert f.labels["dynatrace_settings_schema"] == OS_POLICY_SCHEMA
+        assert "dynatrace_object_id" not in f.labels  # not tied to the namesake detector
+    # The same fingerprint as with no namesake on the tenant.
+    assert firings["P-2612292"].fingerprint == _captured("active")[0]["P-2612292"].fingerprint
+    assert firings["P-2612241"].labels["detector_link"] == "event"  # the custom alert, as before
+
+
+def _report_on(firings):
+    ds = Dataset(
+        DEC_22,
+        DEC_22 + timedelta(days=8),
+        ["dynatrace_detectors", "dynatrace_problems"],
+        firings=firings,
+        remote_rules=_rules(),
+    )
+    return run(ds, make_config())
+
+
+def test_a_schema_no_capture_shows_is_named_as_unseen_in_the_reason():
+    """Hand-written: no tenant has shown a problem from a schema other than the OS services one."""
+    assert frozenset({OS_POLICY_SCHEMA}) == SEEN_SETTINGS_SCHEMAS
+    record = {
+        "event.id": "P-1",
+        "event.name": "Disk nearly full",
+        "event.status": "ACTIVE",
+        "event.start": "2026-12-23T10:00:00.000000000Z",
+        "dt.davis.event_ids": ["ev-9"],
+    }
+    events = [
+        {
+            "event.id": "ev-9",
+            "dt.settings.object_id": "other-object",
+            "dt.settings.schema_id": "builtin:anomaly-detection.infrastructure-disks",
+        }
+    ]
+    firing = problem_firing(record, {}, {}, {}, event_settings(events))
+    assert firing.labels["detector_link"] == "settings"
+    assert "detection_class" not in firing.labels
+    listed = {n["rule"]: n for n in _report_on([firing])["noise_only"]}
+    reason = listed["Disk nearly full"]["reason"]
+    assert "builtin:anomaly-detection.infrastructure-disks" in reason
+    assert "has not been checked against a problem from" in reason
+    assert "assumes somebody configured the setting" in reason
+
+    # The captured schema gets no such note.
+    captured = list(_captured("closed")[0].values())
+    seen = {n["rule"]: n for n in _report_on(captured)["noise_only"]}[UNDESIRABLE]["reason"]
+    assert "has not been checked" not in seen and "built-in detection" not in seen
+
+
+def test_a_name_shared_by_a_policy_and_built_in_detection_says_so():
+    """One rule name, firings of two kinds: the rule is not authorless, and the report says why."""
+    captured = [f for f in _captured("closed")[0].values() if f.rule == UNDESIRABLE]
+    assert len(captured) == 3
+    record = {
+        "event.id": "P-2",
+        "event.name": UNDESIRABLE,
+        "event.status": "ACTIVE",
+        "event.start": "2026-12-29T16:00:00.000000000Z",
+        "dt.davis.event_ids": [],
+    }
+    built_in = problem_firing(record, {}, {}, {})  # hand-written: nothing behind it
+    assert built_in.labels["detection_class"] == "authorless"
+    report = _report_on(captured + [built_in])
+    assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
+    row = {n["rule"]: n for n in report["noise_only"]}[UNDESIRABLE]
+    assert row["firings"] == 4 and OS_POLICY_SCHEMA in row["reason"]
+    assert "No setting is behind 1 of its 4 firings" in row["reason"]
+    assert "are not in the authorless list" in row["reason"]
 
 
 @pytest.mark.parametrize(

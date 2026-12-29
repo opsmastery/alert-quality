@@ -11,6 +11,7 @@ from .calibrate import suggest_policy_edits
 from .config import Config
 from .detectors import Finding, authorless_rows, run_detectors
 from .draft import draft_missed
+from .ingest.dynatrace import SEEN_SETTINGS_SCHEMAS
 from .models import AUTHORLESS, RemoteRule
 from .rules import RuleSet
 from .store import Dataset
@@ -106,6 +107,19 @@ def noise_only_rules(analysis: Analysis) -> dict[str, dict]:
                 "there is no query and no threshold to read, so no backtest and no proposal. "
                 "Its firing history is measured."
             )
+            if unseen := [s for s in schemas if s not in SEEN_SETTINGS_SCHEMAS]:
+                reason += (
+                    f" aqa has not been checked against a problem from {', '.join(unseen)}: "
+                    "it assumes somebody configured the setting. Check that before you "
+                    "look for an owner."
+                )
+            built_in = sum(1 for e in evs if e.labels.get("detection_class") == AUTHORLESS)
+            if built_in:
+                reason += (
+                    f" No setting is behind {built_in} of its {len(evs)} firings: built-in "
+                    "detection raised them under the same name. They are counted here and "
+                    "are not in the authorless list."
+                )
         elif stats is not None and stats.detection_class == AUTHORLESS:
             reason = (
                 "Built-in detection with no rule behind it: there is no query and no threshold "

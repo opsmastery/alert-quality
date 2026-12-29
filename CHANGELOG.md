@@ -16,6 +16,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
+- The test suite no longer fails on a machine without `git`: `test_apply_refuses_a_dirty_tree` is skipped there, like the two tests next to it (AQA-235).
 - A Dynatrace problem raised by a settings object that is not an anomaly detector, such as an OS services monitoring policy, was listed as authorless detection. A person wrote that policy. The firing now has `detector_link` `settings` and carries the settings object ID and schema, and the report lists the rule as analysed for noise only instead of authorless. Found on the problem captured on Dec 29, 2026 (AQA-230).
 - Dynatrace problems that nobody muted were labelled `muted`. A tenant returns `dt.davis.mute.status` as `NOT_MUTED` for them, and the reader took any value as muted. Only `MUTED` counts now. The label is stored with the firing and no detector reads it: a report changes only where an evidence matcher is written on `muted`. Found on the captured record of Dec 24, 2026 and on a second read of the tenant on Dec 28. The tenant has a monitored host and has raised no Davis built-in problem yet, so severity, affected entities, a duplicate and a muted problem are still from the documented fields (AQA-231).
 

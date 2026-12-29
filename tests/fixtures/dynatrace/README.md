@@ -20,8 +20,10 @@ The files come from a platform-only SaaS trial tenant, captured Dec 20, 2026 wit
 | `query/davis_problems_builtin_suppressed_result.json`, `query/davis_events_builtin_suppressed_result.json` | Captured Dec 29, 2026, with a maintenance window on and a failed systemd unit on the monitored host: 2 problems and 29 events, 335,895 and 446,593 bytes scanned. The unit's event is active and no problem lists it |
 | `query/davis_problems_builtin_active_result.json`, `query/davis_events_builtin_active_result.json` | Captured three minutes later, after the window ended: 4 problems and 30 events, 345,284 and 455,982 bytes scanned. `P-2612292` is active |
 | `query/davis_problems_builtin_closed_result.json`, `query/davis_events_builtin_closed_result.json` | Captured three minutes after that, with the unit reset: the same 4 problems and 30 events, 350,008 and 460,706 bytes scanned. `P-2612292` is closed |
+| `query/davis_problems_manual_close_result.json`, `query/davis_events_manual_close_result.json` | Captured Dec 29, 2026, two minutes after `P-2612293` was closed by hand in the Problems app, with the unit still failed: 5 problems and 33 events, 362,209 and 472,907 bytes scanned. The problem is closed and `MUTED`. Its event is still active |
+| `query/davis_problems_manual_close_settled_result.json`, `query/davis_events_manual_close_settled_result.json` | Captured twenty minutes later, with the unit reset: the same 5 problems and 33 events, 364,945 and 475,643 bytes scanned. The event is closed and no new problem opened |
 
-Hand edits after scrubbing: `platform/bucket_definitions.json` keeps the three Davis event buckets out of 32. `query/davis_events_builtin_warning_result.json` keeps the two CPU Saturation records and their type mapping out of 23 records, and its `event.id` and `dt.event.correlation_id` values are replaced with made-up ones. The six `builtin_suppressed`, `builtin_active` and `builtin_closed` files have no hand edits: they are whole answers, scrubbed with `--hide` for one process name.
+Hand edits after scrubbing: `platform/bucket_definitions.json` keeps the three Davis event buckets out of 32. `query/davis_events_builtin_warning_result.json` keeps the two CPU Saturation records and their type mapping out of 23 records, and its `event.id` and `dt.event.correlation_id` values are replaced with made-up ones. The six `builtin_suppressed`, `builtin_active` and `builtin_closed` files have no hand edits: they are whole answers, scrubbed with `--hide` for one process name. The four `manual_close` files are whole answers too, scrubbed with `--hide` for the same process name and for the comment typed when closing the problem. They were scrubbed in a run of their own, so a fake number in them (a Davis event ID, a UUID) is not the same value as that number in the older files.
 
 On Dec 29, 2026 every file here was scrubbed again with the rules added that day. Ten files changed: each settings object ID now holds a fake UUID, `dt.event.correlation_tag` is a fake, and the Dec 24 capture lost its real Davis event ID and correlation ID, which predate those rules. Nothing else changed. `test_scrubbing_the_committed_fixtures_changes_nothing` keeps the files and the scrubber in step. The earlier values are still in the repo's history: they are opaque IDs from a trial tenant, not credentials.
 
@@ -36,4 +38,12 @@ On Dec 29, 2026 the tenant raised its first problems that are not custom alerts.
 - An active problem has no `event.end`.
 - The event behind the problem names a settings object of schema `builtin:os-services-monitoring`. So this is a problem a person's policy raised, not built-in detection with nothing behind it.
 
-Still unseen on a tenant: a severity, a root cause entity, a duplicate, a problem with the status `MUTED`, and a built-in problem with no settings object behind it. The records in `unverified/` cover those.
+Later on Dec 29, 2026 the unit was failed again and the problem, `P-2612293`, was closed by hand in the Problems app. The two pairs of `manual_close` files hold that. They show:
+
+- `dt.davis.mute.status` `MUTED` on the problem closed by hand, with `dt.davis.mute.user`. Every other problem and every event is `NOT_MUTED`.
+- The problem's `event.end` is the time of the close. The event behind it stayed `ACTIVE` until the unit was reset, and no new problem opened for it.
+- Two Davis events from the Problems app (`event.provider` `PROBLEM_APP`): a `PROBLEM_UPDATE` with `problem.id` and `problem.status`, and a `CUSTOM_ANNOTATION` with `annotation.problem_ids`. No problem lists either.
+
+The monitored host was then suspended for about 15 minutes. The tenant raised no Davis event and no problem for it, and no file was added.
+
+Still unseen on a tenant: a severity, a root cause entity, a duplicate, and a built-in problem with no settings object behind it. The records in `unverified/` cover those.

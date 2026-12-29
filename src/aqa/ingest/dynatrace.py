@@ -8,9 +8,9 @@ Two reads, both with a platform token:
 - Problems come from DQL on ``dt.davis.problems``, joined to ``dt.davis.events`` for the
   detector that raised each one. The only POST is ``query:execute``, which starts a read.
   Checked against captured problems: a custom alert, and an availability problem OneAgent
-  raised from an OS services monitoring policy, read while active, closed and flagged under
-  maintenance. Severity, a root cause entity, a duplicate and a muted problem are still from
-  Dynatrace's documented fields: no captured problem carries them.
+  raised from an OS services monitoring policy, read while active, closed, flagged under
+  maintenance and closed by hand, which mutes it. Severity, a root cause entity and a
+  duplicate are still from Dynatrace's documented fields: no captured problem carries them.
 
 See docs/adr/0003-dynatrace-on-a-platform-token.md and docs/sources.md.
 """
@@ -302,7 +302,8 @@ def _truthy(value) -> bool:
 
 def _muted(value) -> bool:
     """Whether ``dt.davis.mute.status`` says muted. The field is not a flag: a problem nobody
-    muted carries ``NOT_MUTED`` (captured). ``MUTED`` is the documented value, not yet seen."""
+    muted carries ``NOT_MUTED``, and one closed by hand in the Problems app carries ``MUTED``
+    (both captured)."""
     return str(value or "").strip().upper() == "MUTED"
 
 

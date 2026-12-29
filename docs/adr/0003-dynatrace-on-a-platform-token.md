@@ -126,3 +126,19 @@ The rule's own row, with its score and grade, still covers every firing under th
 Two kinds of value were kept as captured: the object's own UUID inside a settings object ID (the seeded detector, the OS services policy, the maintenance window, three event correlation rules) and `dt.event.correlation_tag`. The fixtures of Dec 24 also still held one real Davis event ID and one correlation ID, from before the scrubber had rules for them. All are opaque IDs and none is a credential, but they are a tenant's own values.
 
 `scripts/dtscrub.py` now replaces them, with the same fake for a UUID in plain text and inside an object ID, and its check fails on a real one. Every committed fixture was scrubbed again: ten files changed, and only in those values. The links between files hold: a problem still names its event, and an event still names its detector or policy. The earlier values stay in the repo's history.
+
+## Update, Dec 29, 2026: a problem closed by hand is muted
+
+The test unit was failed again, and the problem it opened, `P-2612293`, was closed by hand in the Problems app three minutes later. Two reads are kept under `tests/fixtures/dynatrace/query/`, each as a problems file and an events file: `davis_*_manual_close_result.json`, read two minutes after the close with the unit still failed, and `davis_*_manual_close_settled_result.json`, read twenty minutes later with the unit reset.
+
+| Question | Answer | Evidence |
+|---|---|---|
+| What sets `dt.davis.mute.status` to `MUTED`? | A manual close. The problem is `CLOSED` and `MUTED`, and carries `dt.davis.mute.user`. A maintenance window did not set it (above). | Captured |
+| When does the problem end? | At the close: `event.end` is the time of the manual close, 197 seconds after the start. | Captured |
+| What happens to the event behind it? | It stays `ACTIVE` and `NOT_MUTED` while the unit is failed, and closes as `RECOVERED` when the unit is reset. No new problem opened for it in the twenty minutes read. | Captured |
+| Does the close leave other records? | Two Davis events from the Problems app (`event.provider` `PROBLEM_APP`): a `PROBLEM_UPDATE` named "Manual Close Problem Update", with `problem.id`, `problem.status` and `user.id` and no start or status, and a `CUSTOM_ANNOTATION` with `annotation.problem_ids` and the comment typed at the close. No problem lists them, and neither names a settings object. | Captured |
+| How long did the view take to show it? | A read 8 seconds after the close still had the problem `ACTIVE` and `NOT_MUTED`. A read two minutes after had it `CLOSED` and `MUTED`. | Seen, first read not kept |
+
+The reader needed no change: it already read only `MUTED` as muted, and it takes nothing from `dt.davis.mute.user`. `scripts/dtscrub.py` has one new rule, for the ID of the `PROBLEM_UPDATE` event (`PU_` and a number).
+
+**A built-in problem, tried and not raised.** The monitored host, a virtual machine, was suspended for about 15 minutes on the same day. The tenant was read twice in that time, 4 and 10 minutes after the first check that it was suspended, and once after it was resumed: no Davis event and no problem for the host. So there is still no problem with no settings object behind it. Severity, a root cause entity and a duplicate are also still unseen, and their tests still run on hand-written records (AQA-238).

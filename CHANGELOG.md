@@ -13,6 +13,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - Dynatrace fixtures: two Davis built-in CPU Saturation events, captured from a tenant on Dec 28, 2026 after a CPU load on a monitored host. They have the category `WARNING` and opened no problem. They confirm the affected entity field of a built-in event. A built-in problem, severity, a duplicate and a muted record are still from the documented fields. No reader code changes (AQA-230).
 - Dynatrace fixtures: a problem OneAgent raised for a failed systemd unit, captured from a tenant on Dec 29, 2026 in three states: held back under a maintenance window, active, and closed. They confirm the affected entity field on a problem, an active problem with no `event.end` and the maintenance flag. A maintenance window did not set the mute status. Severity, a root cause entity, a duplicate, a muted problem and a built-in problem with no settings object are still from the documented fields (AQA-230).
 - `scripts/dtscrub.py` replaces Davis event IDs, event correlation IDs, the entity ID inside a settings object ID and host names given as a list, and its check fails on a real entity ID or IP address (AQA-230).
+- `scripts/dtscrub.py` also replaces the object's own UUID inside a settings object ID and `dt.event.correlation_tag`, and its check fails on a real one, and on a real Davis event ID or correlation ID. The committed Dynatrace fixtures were scrubbed again: ten files changed, in those values only. No reader code changes (AQA-237).
 
 ### Fixed
 

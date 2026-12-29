@@ -27,11 +27,26 @@ The demo runs the full pipeline on synthetic data built from the lab cases: a fl
 
 ## Use it on your own alerts
 
-Install the release candidate from its tag (Python 3.11 or later):
+Install the release candidate from the files on its [release page](https://github.com/opsmastery/alert-quality/releases/tag/v0.1.0-rc.2) (Python 3.11 or later). Download the wheel and `checksums.txt`, check the wheel, then install it:
 
 ```bash
-uv tool install "git+https://github.com/opsmastery/alert-quality@v0.1.0-rc.2"
+BASE=https://github.com/opsmastery/alert-quality/releases/download/v0.1.0-rc.2
+curl -fsSLO "$BASE/alert_quality_analyzer-0.1.0rc2-py3-none-any.whl"
+curl -fsSLO "$BASE/checksums.txt"
+shasum -a 256 --ignore-missing -c checksums.txt    # on Linux: sha256sum --ignore-missing -c checksums.txt
+uv tool install ./alert_quality_analyzer-0.1.0rc2-py3-none-any.whl    # or: pip install ./alert_quality_analyzer-0.1.0rc2-py3-none-any.whl
+aqa version
+aqa demo --out aqa-demo                                               # the full pipeline on synthetic data
 ```
+
+The install fetches the wheel's two dependencies, `duckdb` and `ruamel.yaml`, from PyPI. For a machine with no network, fetch them first on a connected machine with the same OS and Python, then install from that folder:
+
+```bash
+pip download -d deps ./alert_quality_analyzer-0.1.0rc2-py3-none-any.whl
+pip install --no-index --find-links deps ./alert_quality_analyzer-0.1.0rc2-py3-none-any.whl
+```
+
+`checksums.txt` is signed. [docs/releasing.md](docs/releasing.md) shows how to verify the signature with cosign.
 
 Then:
 
@@ -72,7 +87,7 @@ Credentials come from environment variables named in the config (`token_env`), n
 
 ## Requirements
 
-Python 3.11 or later. Core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). `promtool` is used to check proposed rule files when it is on your PATH.
+Python 3.11 or later. Core dependencies: `duckdb` (MIT) and `ruamel.yaml` (MIT). `promtool` is used to check proposed rule files when it is on your PATH. `git` is needed by `aqa propose --apply`, and by the test suite.
 
 ## License
 

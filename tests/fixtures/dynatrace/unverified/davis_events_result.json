@@ -14,11 +14,6 @@
     "dt.settings.schema_id": "builtin:davis.anomaly-detectors"
    },
    {
-    "event.id": "ev-6",
-    "dt.settings.object_id": "vu9U3hXa3q0AAAABAB9idWlsdGluOmRhdmlzLmFub21hbHktZGV0ZWN0b3JzAAZ0ZW5hbnQABnRlbmFudAAkNzI0YjY0MjgtNzYyYi0zY2Y3LWI3ZjgtMTRmYWQzZmYwMjJhvu9U3hXa3q0",
-    "dt.settings.schema_id": "builtin:davis.anomaly-detectors"
-   },
-   {
     "event.id": "ev-9",
     "dt.settings.object_id": "other-object",
     "dt.settings.schema_id": "builtin:problem.notifications"

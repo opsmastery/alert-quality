@@ -125,29 +125,8 @@
      "dt.entity.host"
     ],
     "smartscape.affected_entities": null,
-    "maintenance.is_under_maintenance": true,
-    "dt.davis.mute.status": "MUTED"
-   },
-   {
-    "timestamp": "2026-11-07T23:50:00.000000000Z",
-    "event.kind": "DAVIS_PROBLEM",
-    "event.id": "-1006_1793491200000V2",
-    "display_id": "P-261106",
-    "event.name": "tvt seed: checkout errors high",
-    "event.description": "tvt seed: checkout errors high",
-    "event.category": "CUSTOM_ALERT",
-    "event.status": "ACTIVE",
-    "event.start": "2026-11-07T23:50:00.000000000Z",
-    "event.end": null,
-    "dt.davis.event_ids": [
-     "ev-6"
-    ],
-    "dt.davis.is_duplicate": false,
-    "affected_entity_ids": [],
-    "affected_entity_types": [],
-    "smartscape.affected_entities": [],
     "maintenance.is_under_maintenance": false,
-    "dt.davis.mute.status": "NOT_MUTED"
+    "dt.davis.mute.status": "MUTED"
    },
    {
     "timestamp": "2026-11-05T03:10:00.000000000Z",

@@ -335,6 +335,11 @@ def _entities(record: dict) -> list[dict[str, str]]:
     return out
 
 
+# Settings schemas, other than the anomaly detector one, seen on a captured problem's event.
+# A problem raised by any other schema is read the same way, and the report says it is unseen.
+SEEN_SETTINGS_SCHEMAS = frozenset({"builtin:os-services-monitoring"})
+
+
 def event_detectors(records: list[dict]) -> dict[str, str]:
     """Davis event ID to the anomaly detector object that raised it."""
     out: dict[str, str] = {}
@@ -352,6 +357,8 @@ def event_settings(records: list[dict]) -> dict[str, tuple[str, str]]:
     Captured: OneAgent raises an event for an OS services monitoring policy, and the event
     names the policy as ``dt.settings.object_id`` with its own schema. A person wrote that
     policy, so the problem is not built-in detection, and aqa has no reader for the schema.
+    Any other schema is read the same way, on the assumption that a settings object means
+    somebody configured it. Only the schemas in ``SEEN_SETTINGS_SCHEMAS`` have been captured.
     """
     out: dict[str, tuple[str, str]] = {}
     for record in records:
@@ -391,8 +398,6 @@ def problem_firing(
         if object_id in rules_by_id:
             rule, link = rules_by_id[object_id], "event"
             break
-    if rule is None and not object_ids and name in rules_by_event_name:
-        rule, link = rules_by_event_name[name], "name"
     other = sorted(
         {
             (settings or {})[e]
@@ -401,7 +406,11 @@ def problem_firing(
         }
     )
     if rule is None and not object_ids and other:
+        # The event names the settings object that raised it. That is evidence, and a
+        # detector that happens to set the same event name is not.
         link = "settings"
+    elif rule is None and not object_ids and name in rules_by_event_name:
+        rule, link = rules_by_event_name[name], "name"
 
     entities = _entities(record)
     labels = {"alertname": rule.rule if rule else name}

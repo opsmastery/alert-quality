@@ -7,9 +7,10 @@ Two reads, both with a platform token:
   ``value.analyzer.input``. Captured from a tenant.
 - Problems come from DQL on ``dt.davis.problems``, joined to ``dt.davis.events`` for the
   detector that raised each one. The only POST is ``query:execute``, which starts a read.
-  Checked against one captured problem, a custom alert. Davis built-in problems, severity,
-  affected entities, a duplicate and a muted problem are still from Dynatrace's documented
-  fields.
+  Checked against captured problems: a custom alert, and an availability problem OneAgent
+  raised from an OS services monitoring policy, read while active, closed and flagged under
+  maintenance. Severity, a root cause entity, a duplicate and a muted problem are still from
+  Dynatrace's documented fields: no captured problem carries them.
 
 See docs/adr/0003-dynatrace-on-a-platform-token.md and docs/sources.md.
 """
@@ -345,11 +346,28 @@ def event_detectors(records: list[dict]) -> dict[str, str]:
     return out
 
 
+def event_settings(records: list[dict]) -> dict[str, tuple[str, str]]:
+    """Davis event ID to the settings object behind it, when that is not an anomaly detector.
+
+    Captured: OneAgent raises an event for an OS services monitoring policy, and the event
+    names the policy as ``dt.settings.object_id`` with its own schema. A person wrote that
+    policy, so the problem is not built-in detection, and aqa has no reader for the schema.
+    """
+    out: dict[str, tuple[str, str]] = {}
+    for record in records:
+        event_id, object_id = record.get("event.id"), record.get("dt.settings.object_id")
+        schema = record.get("dt.settings.schema_id") or DETECTOR_SCHEMA
+        if event_id and object_id and schema != DETECTOR_SCHEMA:
+            out[str(event_id)] = (str(object_id), str(schema))
+    return out
+
+
 def problem_firing(
     record: dict,
     detectors: dict[str, str],
     rules_by_id: dict[str, RemoteRule],
     rules_by_event_name: dict[str, RemoteRule],
+    settings: dict[str, tuple[str, str]] | None = None,
 ) -> Firing | None:
     """One problem as a firing. ``None`` for a problem merged into another one."""
     if _truthy(record.get("dt.davis.is_duplicate")):
@@ -375,6 +393,15 @@ def problem_firing(
             break
     if rule is None and not object_ids and name in rules_by_event_name:
         rule, link = rules_by_event_name[name], "name"
+    other = sorted(
+        {
+            (settings or {})[e]
+            for e in _strings(record.get("dt.davis.event_ids"))
+            if e in (settings or {})
+        }
+    )
+    if rule is None and not object_ids and other:
+        link = "settings"
 
     entities = _entities(record)
     labels = {"alertname": rule.rule if rule else name}
@@ -391,6 +418,10 @@ def problem_firing(
     elif object_ids:
         # Raised by a detector that is not on the tenant any more.
         labels["dynatrace_object_id"] = object_ids[0]
+    elif other:
+        # A settings object of a schema aqa does not read raised it: a person configured it.
+        labels["dynatrace_settings_object_id"] = other[0][0]
+        labels["dynatrace_settings_schema"] = other[0][1]
     else:
         # No settings object behind it: Dynatrace's built-in detection (Davis) raised it.
         # Nobody wrote a rule for it, and aqa does not make up an owner.
@@ -431,6 +462,7 @@ def read_problems(
     problems = client.query_all(PROBLEMS_QUERY, window_start, window_end, conf)
     events = client.query_all(EVENTS_QUERY, window_start, window_end, conf) if problems else []
     detectors = event_detectors(events)
+    settings = event_settings(events)
     rules_by_id = {r.object_id: r for r in rules}
     rules_by_event_name: dict[str, RemoteRule] = {}
     ambiguous: set[str] = set()
@@ -449,7 +481,7 @@ def read_problems(
         if problem_id in seen:  # a window split can return a problem on both sides
             continue
         seen.add(problem_id)
-        firing = problem_firing(record, detectors, rules_by_id, rules_by_event_name)
+        firing = problem_firing(record, detectors, rules_by_id, rules_by_event_name, settings)
         if firing is None:
             continue
         if firing.start < window_end and (firing.end is None or firing.end >= window_start):

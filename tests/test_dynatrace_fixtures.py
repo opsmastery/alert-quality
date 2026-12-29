@@ -78,6 +78,73 @@ def test_scrub_is_stable_and_leaves_nothing():
     assert s.scrub(json.dumps(out)) == json.dumps(out)  # scrubbing a fixture changes nothing
 
 
+def test_scrub_replaces_davis_ids_and_the_entity_inside_a_settings_object_id():
+    """Event IDs, correlation IDs and host name lists: replaced by hand before AQA-230."""
+    import base64
+
+    def settings_id(entity: bytes) -> str:
+        raw = b"\xbe\xefT\xde\x15\xda\xde\xad\x00\x00\x00\x01\x00\x04HOST\x00\x10" + entity
+        return (
+            base64.urlsafe_b64encode(raw + b"\x00\x01x\xbe\xefT\xde\x15\xda\xde\xad")
+            .decode()
+            .rstrip("=")
+        )
+
+    real = settings_id(b"0123456789ABCDEF")
+    assert real.startswith("vu9U3hXa3q0")
+    raw = json.dumps(
+        {
+            "events": [
+                {
+                    "event.id": "-2924951649880283247_1798557160085",
+                    "dt.event.correlation_id": "574da4306e19f7fa81f2dd33d3ce19f1",
+                    "dt.settings.object_id": real,
+                    "dt.smartscape.host": "HOST-0123456789ABCDEF",
+                    "host.name": "prod-web-01",
+                },
+                {
+                    "event.id": "5551649880283247001_1798557160999V2",
+                    "dt.event.correlation_id": "574da4306e19f7fa81f2dd33d3ce19f1",
+                },
+            ],
+            "problem": {
+                "event.id": "P-2612292",
+                "dt.davis.event_ids": ["-2924951649880283247_1798557160085"],
+                "host.name": ["prod-web-01", "prod-db-02"],
+                "event.description": "prod-db-02 is down",
+            },
+        }
+    )
+    assert dtscrub.check(raw) == [
+        "entity: an entity ID inside a settings object ID",
+        "entity: an entity ID other than a fake one",
+    ]
+    s = dtscrub.Scrubber()
+    text = s.scrub(raw)
+    out = json.loads(text)
+    first, second = out["events"]
+    assert first["event.id"] == "-0000000000000000001_1798557160085"
+    assert second["event.id"] == "-0000000000000000002_1798557160999V2"
+    assert first["dt.event.correlation_id"] == second["dt.event.correlation_id"] == "0" * 31 + "1"
+    # The entity in the settings object's scope gets the same fake as the entity itself.
+    assert first["dt.smartscape.host"] == "HOST-0000000000000001"
+    assert first["dt.settings.object_id"] == settings_id(b"0000000000000001")
+    assert first["host.name"] == "host-1"
+    assert out["problem"] == {
+        "event.id": "P-2612292",  # a problem's ID is its display ID and stays
+        "dt.davis.event_ids": [first["event.id"]],  # the link to the event survives
+        "host.name": ["host-1", "host-2"],
+        "event.description": "host-2 is down",
+    }
+    assert dtscrub.check(text) == []
+    assert s.scrub(text) == text  # scrubbing a fixture changes nothing
+
+
+def test_check_finds_an_ip_address_outside_the_documentation_range():
+    assert dtscrub.check('{"ip": "10.1.2.3"}') == ["ip: an address outside 192.0.2.0/24"]
+    assert dtscrub.check('{"ip": "192.0.2.7", "bind": "0.0.0.0"}') == []
+
+
 def test_cli_check_passes_on_the_committed_fixtures(capsys):
     assert dtscrub.main(["check", str(FIXTURES)]) == 0
     assert "nothing from a real tenant found" in capsys.readouterr().out
@@ -159,6 +226,35 @@ def test_built_in_warning_events_open_no_problem_and_name_their_host():
             {"name": "host-1", "id": "HOST-0000000000000001", "type": "HOST"}
         ]
         assert "affected_entity_ids" not in record
+
+
+def test_the_three_captured_states_hold_one_problem_from_active_to_closed():
+    """Captured Dec 29, 2026. The reader is tested on these in tests/test_dynatrace.py."""
+    scanned = {
+        "suppressed": (335895, 446593),
+        "active": (345284, 455982),
+        "closed": (350008, 460706),
+    }
+    status = {}
+    for state, (problem_bytes, event_bytes) in scanned.items():
+        problems = _json(f"query/davis_problems_builtin_{state}_result.json")
+        events = _json(f"query/davis_events_builtin_{state}_result.json")
+        for body, expected in ((problems, problem_bytes), (events, event_bytes)):
+            assert body["state"] == "SUCCEEDED"
+            grail = body["result"]["metadata"]["grail"]
+            assert grail["scannedBytes"] == expected and grail["notifications"] == []
+        records = problems["result"]["records"]
+        status[state] = {r["display_id"]: r["event.status"] for r in records}
+        for record in records:
+            assert record["event.kind"] == "DAVIS_PROBLEM"
+            assert record["event.id"] == record["display_id"]
+            assert record["dt.davis.is_duplicate"] is False  # no duplicate has been captured
+            assert record["dt.davis.mute.status"] == "NOT_MUTED"  # nor a muted problem
+            assert "event.severity" not in record and "root_cause_entity_id" not in record
+    assert status["suppressed"] == {"P-2612241": "CLOSED", "P-2612281": "CLOSED"}
+    assert status["active"]["P-2612292"] == "ACTIVE"
+    assert status["closed"]["P-2612292"] == "CLOSED"
+    assert status["active"]["P-2612291"] == status["closed"]["P-2612291"] == "CLOSED"
 
 
 def test_index_lists_every_request():

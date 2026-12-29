@@ -94,6 +94,18 @@ def noise_only_rules(analysis: Analysis) -> dict[str, dict]:
                 "Raised by a detector that is no longer on the tenant: there is no definition "
                 "to read, so no backtest and no proposal. Its firing history is measured."
             )
+        elif schemas := sorted(
+            {
+                e.labels["dynatrace_settings_schema"]
+                for e in evs
+                if e.labels.get("dynatrace_settings_schema")
+            }
+        ):
+            reason = (
+                f"Raised by a Dynatrace setting aqa does not read ({', '.join(schemas)}): "
+                "there is no query and no threshold to read, so no backtest and no proposal. "
+                "Its firing history is measured."
+            )
         elif stats is not None and stats.detection_class == AUTHORLESS:
             reason = (
                 "Built-in detection with no rule behind it: there is no query and no threshold "

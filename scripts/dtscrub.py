@@ -6,8 +6,10 @@
 
 A capture names the tenant, its users and its hosts. ``scrub`` replaces each with a stable fake
 value: the same input always maps to the same output across files, so references between
-fixtures still line up. ``check`` fails if a file still holds a token, an email outside
-example.com or an environment ID other than the fake one. The test suite runs the same check on
+fixtures still line up. That covers Davis event IDs, event correlation IDs and the entity ID
+inside a settings object ID. ``check`` fails if a file still holds a token, an email outside
+example.com, an environment ID other than the fake one, an entity ID or an IP address that is
+not a fake one. The test suite runs the same check on
 every committed fixture. The fake values match the ones tvt's Dynatrace fixtures use.
 
 ``scrub`` reads DT_ENVIRONMENT and DT_ACCOUNT_UUID to know which values to hide. Neither is
@@ -17,6 +19,7 @@ printed.
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import re
 import sys
@@ -43,6 +46,14 @@ IP_RE = re.compile(
 ENV_HOST_RE = re.compile(
     r"\b([a-z]{3}[0-9]{5})\.((?:apps|live|sprint|dev)\.dynatrace(?:labs)?\.com)\b"
 )
+# A Davis event ID: a signed number, an underscore and the start time in epoch milliseconds.
+# A problem's ID is its display ID (P-2612241) and is left as it is.
+EVENT_ID_RE = re.compile(r"(?<![0-9A-Za-z])(-?[0-9]{15,20})_([0-9]{13})(V2)?(?![0-9A-Za-z])")
+CORRELATION_RE = re.compile(r'"(dt\.event\.correlation_id)"(\s*:\s*)"([0-9A-Fa-f]{16,64})"')
+# A settings object ID is base64. One scoped to an entity holds that entity's type and ID.
+SETTINGS_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])vu9U3hXa3q0[A-Za-z0-9_-]{20,}")
+SCOPE_RE = re.compile(rb"([A-Z][A-Z_]{2,40})(\x00.)([0-9A-F]{16})", re.S)
+HOST_LIST_RE = re.compile(r'"(host\.name|dt\.host\.name)"(\s*:\s*)\[([^\]]*)\]')
 _VALUE = r'(\s*:\s*)"((?:[^"\\]|\\.)*)"'
 HOST_KEY_RE = re.compile(
     r'"(host\.name|dt\.host\.name|hostName|hostname|host|computerName|dt\.host_group\.id|'
@@ -86,6 +97,28 @@ class Scrubber:
 
         return pattern.sub(repl, text)
 
+    def _entity(self, kind: str, hexid: str) -> str:
+        """The fake for one entity ID, the same wherever the entity appears."""
+        if hexid.startswith("00000000"):  # already a fake
+            return f"{kind}-{hexid}"
+        return self._fake("entity:" + kind, f"{kind}-{hexid}", lambda n: f"{kind}-{n:016X}")
+
+    def _settings_id(self, m: re.Match) -> str:
+        """A settings object ID with the entity in its scope replaced, re-encoded."""
+        value = m.group(0)
+        try:
+            raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        except ValueError:
+            return value
+        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != value:
+            return value  # not the encoding this rule knows: leave it for check to judge
+
+        def scope(s: re.Match) -> bytes:
+            fake = self._entity(s.group(1).decode(), s.group(3).decode())
+            return s.group(1) + s.group(2) + fake.rsplit("-", 1)[1].encode()
+
+        return base64.urlsafe_b64encode(SCOPE_RE.sub(scope, raw)).decode().rstrip("=")
+
     def scrub(self, text: str) -> str:
         text = TOKEN_RE.sub(FAKE_TOKEN, text)
         text = JWT_RE.sub(FAKE_JWT, text)
@@ -111,13 +144,25 @@ class Scrubber:
 
         text = UUID_RE.sub(uuid, text)
 
-        def entity(m: re.Match) -> str:
-            if m.group(2).startswith("00000000"):  # already a fake
-                return m.group(0)
-            kind = m.group(1)
-            return self._fake("entity:" + kind, m.group(0), lambda n: f"{kind}-{n:016X}")
+        text = ENTITY_RE.sub(lambda m: self._entity(m.group(1), m.group(2)), text)
+        text = SETTINGS_ID_RE.sub(self._settings_id, text)
 
-        text = ENTITY_RE.sub(entity, text)
+        def event_id(m: re.Match) -> str:
+            if m.group(1).lstrip("-").startswith("00000000"):  # already a fake
+                return m.group(0)
+            fake = self._fake("event", m.group(1), lambda n: f"-{n:019d}")
+            return f"{fake}_{m.group(2)}{m.group(3) or ''}"
+
+        text = EVENT_ID_RE.sub(event_id, text)
+
+        def correlation(m: re.Match) -> str:
+            value = m.group(3).lower()
+            if value.startswith("00000000"):
+                return m.group(0)
+            fake = self._fake("correlation", value, lambda n: f"{n:032x}")
+            return f'"{m.group(1)}"{m.group(2)}"{fake}"'
+
+        text = CORRELATION_RE.sub(correlation, text)
 
         def ip(m: re.Match) -> str:
             v = m.group(0)
@@ -127,6 +172,20 @@ class Scrubber:
 
         text = IP_RE.sub(ip, text)
         text = self._keyed(text, HOST_KEY_RE, "host")
+
+        def host_list(m: re.Match) -> str:  # a problem record lists its host names
+            def one(v: re.Match) -> str:
+                value = v.group(1)
+                if not value or FAKE_NAME_RE.match(value):
+                    return v.group(0)
+                if len(value) >= 4:
+                    self.names.append(value)
+                return '"' + self._fake("host", value, lambda n: f"host-{n}") + '"'
+
+            items = re.sub(r'"((?:[^"\\]|\\.)*)"', one, m.group(3))
+            return f'"{m.group(1)}"{m.group(2)}[{items}]'
+
+        text = HOST_LIST_RE.sub(host_list, text)
         text = self._keyed(text, USER_KEY_RE, "user")
         # A name seen under its key is also hidden where it appears in free text.
         for name in sorted(set(self.names), key=lambda n: (-len(n), n)):
@@ -155,6 +214,18 @@ def check(text: str, env: str = "", account: str = "") -> list[str]:
         out.add("environment: the captured tenant's ID")
     if account and account.lower() != FAKE_ACCOUNT and account.lower() in text.lower():
         out.add("account: the captured account's UUID")
+    if any(not m.group(2).startswith("00000000") for m in ENTITY_RE.finditer(text)):
+        out.add("entity: an entity ID other than a fake one")
+    for m in SETTINGS_ID_RE.finditer(text):
+        try:
+            raw = base64.urlsafe_b64decode(m.group(0) + "=" * (-len(m.group(0)) % 4))
+        except ValueError:
+            continue
+        if any(not s.group(3).startswith(b"00000000") for s in SCOPE_RE.finditer(raw)):
+            out.add("entity: an entity ID inside a settings object ID")
+    for m in IP_RE.findall(text):
+        if m not in ("0.0.0.0", "127.0.0.1") and not m.startswith("192.0.2."):
+            out.add("ip: an address outside 192.0.2.0/24")
     return sorted(out)
 
 

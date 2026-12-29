@@ -76,3 +76,35 @@ A OneAgent host joined the tenant on Dec 27. The reader's own two queries were s
 | Severity, affected entities on a problem, a duplicate, a muted problem, maintenance | Still not seen. `dt.davis.is_duplicate` and `maintenance.is_under_maintenance` are booleans, `false` on the captured problem. | Docs only for the positive cases |
 
 `test_only_a_muted_status_marks_a_problem_muted` pins the mute reading on the captured record. The hand-written records in `tests/fixtures/dynatrace/unverified/` now carry `NOT_MUTED` where they are not muted, as a real record does.
+
+## Update, Dec 29, 2026: a problem OneAgent raised, in three states
+
+An OS services monitoring policy (settings schema `builtin:os-services-monitoring`) was added to the monitored host in the tenant's settings, to alert on a systemd unit in the `failed` state. A test unit on the host was then failed and reset by hand. A maintenance window set to "Detect problems and don't alert" was on for part of the time. The policy and the window were made in the tenant's UI. Every read used the capture script with the read-only token and a 1 GiB scan limit.
+
+Three reads are kept, each as a problems file and an events file under `tests/fixtures/dynatrace/query/`:
+
+| Files | Read at (UTC) | What the tenant held |
+|---|---|---|
+| `davis_*_builtin_suppressed_result.json` | Dec 29, 15:11 | The window is on and the unit is failed. Its event is `ACTIVE`. No problem lists it |
+| `davis_*_builtin_active_result.json` | Dec 29, 15:14 | The window has ended. `P-2612292` is `ACTIVE` |
+| `davis_*_builtin_closed_result.json` | Dec 29, 15:17 | The unit is reset. `P-2612292` is `CLOSED` |
+
+| Question | Answer | Evidence |
+|---|---|---|
+| What raises a problem for a failed OS service? | OneAgent raises a Davis event (`event.provider` `ONEAGENT`, `event.type` `AVAILABILITY_EVENT`), and a problem with `event.category` `AVAILABILITY` follows within two minutes. Problem and event are both named "Service is in an undesirable state". | Captured |
+| Is that built-in detection with no settings object? | No. The event carries `dt.settings.object_id` and `dt.settings.schema_id` `builtin:os-services-monitoring`: the policy raised it, and a person wrote the policy. The reader looked only for anomaly detectors, found none and listed the problem as authorless. Fixed: see below. | Captured |
+| Affected entities on a problem | `smartscape.affected_entities`, a list of `{id, type, name}`. Here one entity of type `OS_SERVICE`. The host is in `smartscape.related_entities`, not in the affected list. The record has no `affected_entity_ids`. The reader already read this field. | Captured |
+| Severity | The record has no `event.severity`. | Captured (absent) |
+| Root cause entity | The record has no `root_cause_entity_id`. The reader does not read that field. | Captured (absent) |
+| Mute status | `NOT_MUTED` on every problem and every event, in all three reads. | Captured |
+| Does a maintenance window mute a problem? | No. A problem that was open when the window began (`P-2612281`) got `maintenance.is_under_maintenance` `true` and one ID in `dt.maintenance_window_ids`. Its mute status stayed `NOT_MUTED`. | Captured |
+| What happens to a new event under the window? | It is raised with `dt.davis.is_problem_suppressed` `true` and `maintenance.is_under_maintenance` `true`, and no problem lists it while the window is on. Four events fired that way. When the window ended, the one still active opened `P-2612291`, with the event's start time and no maintenance flag. | Captured |
+| Is `event.end` absent while a problem is active? | Yes, now kept as a file: the active record of `P-2612292` has no `event.end`. | Captured |
+| A duplicate | Not seen. `dt.davis.is_duplicate` is `false` on all four problems. | Docs only for `true` |
+| Is the DQL read billed? | The two queries scanned 345,284 and 455,982 bytes with four problems and 30 events in a 7 day window, and 350,008 and 460,706 bytes three minutes later. The day before, the same queries scanned 27,584 and 86,754 bytes with two problems and 25 events. The reason for the jump is not known. | Captured (bytes) |
+
+**Reader change.** A problem whose event names a settings object of a schema other than `builtin:davis.anomaly-detectors` is no longer authorless. Its firing carries `detector_link` `settings`, `dynatrace_settings_object_id` and `dynatrace_settings_schema`, and the report lists the rule as analysed for noise only, with the schema in the reason. aqa still reads no definition for it: there is one reader, for anomaly detectors.
+
+**Scrubbing.** `scripts/dtscrub.py` now replaces Davis event IDs, `dt.event.correlation_id` values, the entity ID inside a settings object ID and host names given as a list. These were hand edits on Dec 28. The check also fails on an entity ID or an IP address that is not a fake one. In the six new files the counts of the host name, IP addresses, entity IDs, the environment ID and the account are all 0. One process name was hidden with `--hide`. Nothing else was edited by hand.
+
+Still not seen on a tenant, and still read from Dynatrace's documented fields with hand-written records behind the tests: `event.severity`, `root_cause_entity_id`, a duplicate, `MUTED`, and a built-in problem with no settings object behind it (AQA-233).

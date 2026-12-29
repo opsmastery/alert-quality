@@ -189,6 +189,15 @@ def test_scrubbing_the_committed_fixtures_changes_nothing():
         assert s.scrub(text) == text, path.name
 
 
+def test_scrub_replaces_a_problem_update_id():
+    raw = json.dumps({"event.id": "PU_1234567890123456789", "problem.id": "P-2612293"})
+    assert dtscrub.check(raw) == ["event: a problem update ID other than a fake one"]
+    s = dtscrub.Scrubber()
+    text = s.scrub(raw)
+    assert json.loads(text) == {"event.id": "PU_0000000000000000001", "problem.id": "P-2612293"}
+    assert dtscrub.check(text) == [] and s.scrub(text) == text
+
+
 def test_check_finds_an_ip_address_outside_the_documentation_range():
     assert dtscrub.check('{"ip": "10.1.2.3"}') == ["ip: an address outside 192.0.2.0/24"]
     assert dtscrub.check('{"ip": "192.0.2.7", "bind": "0.0.0.0"}') == []
@@ -304,6 +313,26 @@ def test_the_three_captured_states_hold_one_problem_from_active_to_closed():
     assert status["active"]["P-2612292"] == "ACTIVE"
     assert status["closed"]["P-2612292"] == "CLOSED"
     assert status["active"]["P-2612291"] == status["closed"]["P-2612291"] == "CLOSED"
+
+
+def test_the_manual_close_captures_hold_the_first_muted_problem():
+    """Captured Dec 29, 2026. The reader is tested on these in tests/test_dynatrace.py."""
+    scanned = {"manual_close": (362209, 472907), "manual_close_settled": (364945, 475643)}
+    for state, (problem_bytes, event_bytes) in scanned.items():
+        problems = _json(f"query/davis_problems_{state}_result.json")
+        events = _json(f"query/davis_events_{state}_result.json")
+        for body, expected in ((problems, problem_bytes), (events, event_bytes)):
+            assert body["state"] == "SUCCEEDED"
+            grail = body["result"]["metadata"]["grail"]
+            assert grail["scannedBytes"] == expected and grail["notifications"] == []
+        records = problems["result"]["records"]
+        assert len(records) == 5 and len(events["result"]["records"]) == 33
+        status = {r["display_id"]: r["dt.davis.mute.status"] for r in records}
+        assert [p for p, s in status.items() if s == "MUTED"] == ["P-2612293"]
+        assert set(status.values()) == {"MUTED", "NOT_MUTED"}
+        assert [p for r in records if "dt.davis.mute.user" in r for p in [r["display_id"]]] == [
+            "P-2612293"
+        ]
 
 
 def test_index_lists_every_request():

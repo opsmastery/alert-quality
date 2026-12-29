@@ -280,9 +280,9 @@ def test_config_knows_the_dynatrace_source(tmp_path):
 
 
 # ---- problems (AQA-220) ---------------------------------------------------------------------
-# Hand-written records for what no capture shows yet: severity, a service entity, a duplicate,
-# a muted problem and built-in detection with no settings object behind it. An active problem
-# and one under maintenance are tested on captured records further down (AQA-230).
+# Hand-written records for what no capture shows yet: severity, a service entity, a duplicate
+# and built-in detection with no settings object behind it. An active problem, one under
+# maintenance (AQA-230) and a muted one (AQA-233) are tested on captured records further down.
 # See tests/fixtures/dynatrace/unverified/README.md.
 PROBLEMS = fixture("unverified/davis_problems_result.json")
 EVENTS = fixture("unverified/davis_events_result.json")
@@ -527,6 +527,74 @@ def test_a_policy_raised_problem_is_noise_only_and_not_authorless():
     assert OS_POLICY_SCHEMA in listed[UNDESIRABLE]["reason"]
     assert "does not read" in listed[UNDESIRABLE]["reason"]
     assert listed[UNDESIRABLE]["definition"] is None and listed[UNDESIRABLE]["firings"] == 3
+
+
+# ---- a problem closed by hand, captured (AQA-233) --------------------------------------------
+# Dec 29, 2026: the test unit was failed again and the problem closed in the Problems app.
+def _closed_by_hand(state):
+    problems = fixture(f"query/davis_problems_{state}_result.json")
+    events = fixture(f"query/davis_events_{state}_result.json")
+
+    def answer(payload):
+        return problems if "dt.davis.problems" in payload["query"] else events
+
+    client, _ = _query_client(answer)
+    firings = read_problems({}, DEC_22, DEC_22 + timedelta(days=8), _rules(), client=client)
+    by_problem = {f.labels["problem"]: f for f in firings}
+    return by_problem, problems["result"]["records"], events["result"]["records"]
+
+
+@pytest.mark.parametrize("state", ["manual_close", "manual_close_settled"])
+def test_a_problem_closed_by_hand_is_muted_on_a_captured_record(state):
+    """The first MUTED seen on a tenant. A manual close sets it, and names who closed it."""
+    firings, records, _ = _closed_by_hand(state)
+    assert list(firings) == ["P-2612241", "P-2612281", "P-2612291", "P-2612292", "P-2612293"]
+    record = records[-1]
+    assert record["display_id"] == "P-2612293" and record["event.status"] == "CLOSED"
+    assert record["dt.davis.mute.status"] == "MUTED"
+    assert record["dt.davis.mute.user"] == "user-1@example.com"  # scrubbed
+
+    closed = firings["P-2612293"]
+    assert closed.labels["muted"] == "true" and "maintenance" not in closed.labels
+    assert closed.start == datetime(2026, 12, 29, 16, 25, 0, 123000, tzinfo=UTC)
+    # The end is when it was closed by hand, not when the unit recovered.
+    assert closed.end == datetime(2026, 12, 29, 16, 28, 17, 263552, tzinfo=UTC)
+    # Who closed it stays out of the firing: aqa keeps no user name from a problem.
+    assert not [v for v in closed.labels.values() if "@" in v]
+    # Still the policy's problem, the same instance as the ones nobody closed by hand.
+    assert closed.labels["detector_link"] == "settings"
+    assert closed.fingerprint == firings["P-2612292"].fingerprint
+    # Only the problem closed by hand is muted.
+    assert [p for p, f in firings.items() if "muted" in f.labels] == ["P-2612293"]
+    # Still unseen on this tenant.
+    assert not any(r["dt.davis.is_duplicate"] for r in records)
+    assert not any("event.severity" in r or "root_cause_entity_id" in r for r in records)
+
+
+def test_a_manual_close_ends_the_problem_while_its_event_is_still_active():
+    _, records, events = _closed_by_hand("manual_close")
+    (event_id,) = records[-1]["dt.davis.event_ids"]
+    event = next(e for e in events if e["event.id"] == event_id)
+    # Read two minutes after the close, with the unit still failed.
+    assert event["event.status"] == "ACTIVE" and "event.end" not in event
+    assert event["dt.davis.mute.status"] == "NOT_MUTED"  # the mute is on the problem only
+    # The Problems app wrote two events of its own. Neither opens a problem or names a setting.
+    app = [e for e in events if e["event.provider"] == "PROBLEM_APP"]
+    assert [e["event.type"] for e in app] == ["PROBLEM_UPDATE", "CUSTOM_ANNOTATION"]
+    update, note = app
+    assert update["problem.id"] == "P-2612293" and update["problem.status"] == "CLOSED"
+    assert "event.start" not in update and "event.status" not in update
+    assert note["annotation.problem_ids"] == ["P-2612293"]
+    assert note["annotation.source"] == "Manual problem close"
+    assert not event_detectors(app) and not event_settings(app)
+    listed = {i for r in records for i in r["dt.davis.event_ids"]}
+    assert not listed & {e["event.id"] for e in app}
+
+    # After the unit was reset the event closed, and no new problem had opened for it.
+    _, settled, later = _closed_by_hand("manual_close_settled")
+    assert [r["display_id"] for r in settled] == [r["display_id"] for r in records]
+    after = next(e for e in later if e["event.id"] == event_id)
+    assert after["event.status"] == "CLOSED" and after["event.status_transition"] == "RECOVERED"
 
 
 def test_the_settings_link_wins_over_a_detector_with_the_same_event_name():

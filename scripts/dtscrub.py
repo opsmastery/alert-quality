@@ -6,12 +6,12 @@
 
 A capture names the tenant, its users and its hosts. ``scrub`` replaces each with a stable fake
 value: the same input always maps to the same output across files, so references between
-fixtures still line up. That covers Davis event IDs, event correlation IDs and tags, and the
-entity ID and the object's own UUID inside a settings object ID. ``check`` fails if a file
-still holds a token, an email outside example.com, an environment ID other than the fake one,
-or an entity ID, an IP address, a Davis event ID, a correlation ID or tag, or a UUID inside a
-settings object ID that is not a fake one. The test suite runs the same check on every
-committed fixture. The fake values match the ones tvt's Dynatrace fixtures use.
+fixtures still line up. That covers Davis event IDs, problem update IDs, event correlation IDs
+and tags, and the entity ID and the object's own UUID inside a settings object ID. ``check``
+fails if a file still holds a token, an email outside example.com, an environment ID other
+than the fake one, or an entity ID, an IP address, a Davis event ID, a problem update ID, a
+correlation ID or tag, or a UUID inside a settings object ID that is not a fake one. The test
+suite runs the same check on every committed fixture. The fake values match the ones tvt's Dynatrace fixtures use.
 
 ``scrub`` reads DT_ENVIRONMENT and DT_ACCOUNT_UUID to know which values to hide. Neither is
 printed.
@@ -50,6 +50,8 @@ ENV_HOST_RE = re.compile(
 # A Davis event ID: a signed number, an underscore and the start time in epoch milliseconds.
 # A problem's ID is its display ID (P-2612241) and is left as it is.
 EVENT_ID_RE = re.compile(r"(?<![0-9A-Za-z])(-?[0-9]{15,20})_([0-9]{13})(V2)?(?![0-9A-Za-z])")
+# The event the Problems app writes when somebody closes a problem by hand: PU_ and a number.
+UPDATE_ID_RE = re.compile(r"(?<![0-9A-Za-z])PU_(-?[0-9]{10,20})(?![0-9A-Za-z])")
 CORRELATION_RE = re.compile(r'"(dt\.event\.correlation_id)"(\s*:\s*)"([0-9A-Fa-f]{16,64})"')
 # A settings object ID is base64. One scoped to an entity holds that entity's type and ID.
 SETTINGS_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])vu9U3hXa3q0[A-Za-z0-9_-]{20,}")
@@ -162,6 +164,13 @@ class Scrubber:
 
         text = EVENT_ID_RE.sub(event_id, text)
 
+        def update_id(m: re.Match) -> str:
+            if m.group(1).lstrip("-").startswith("00000000"):  # already a fake
+                return m.group(0)
+            return "PU_" + self._fake("update", m.group(1), lambda n: f"{n:019d}")
+
+        text = UPDATE_ID_RE.sub(update_id, text)
+
         def correlation(m: re.Match) -> str:
             value = m.group(3).lower()
             if value.startswith("00000000"):
@@ -247,6 +256,8 @@ def check(text: str, env: str = "", account: str = "") -> list[str]:
         out.add("event: a correlation ID other than a fake one")
     if any(not m.group(1).lstrip("-").startswith("00000000") for m in EVENT_ID_RE.finditer(text)):
         out.add("event: a Davis event ID other than a fake one")
+    if any(not m.group(1).lstrip("-").startswith("00000000") for m in UPDATE_ID_RE.finditer(text)):
+        out.add("event: a problem update ID other than a fake one")
     for m in IP_RE.findall(text):
         if m not in ("0.0.0.0", "127.0.0.1") and not m.startswith("192.0.2."):
             out.add("ip: an address outside 192.0.2.0/24")

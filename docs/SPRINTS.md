@@ -47,6 +47,7 @@ One branch and one pull request per task. Tests run from scrubbed recorded respo
 - [x] AQA-231 Mute status: a problem nobody muted carries `dt.davis.mute.status` `NOT_MUTED`, and the reader labelled it `muted`. Only `MUTED` is read as muted
 - [ ] AQA-233 Capture what no problem on the trial tenant has shown: `event.severity`, `root_cause_entity_id`, a duplicate (`dt.davis.is_duplicate` true), a muted problem (`dt.davis.mute.status` `MUTED`: a maintenance window did not set it) and a built-in problem with no settings object behind it. Their tests still run on hand-written records
 - [x] AQA-236 Settings link, follow-ups from the AQA-230 review: the event's settings object wins over a detector with the same event name, a schema no capture has shown is named as unseen in the report, and a rule name shared by a policy and built-in detection says how many firings have nothing behind them
+- [x] AQA-237 Scrubber: replace the UUID inside a settings object ID and the event correlation tag, fail the check on a real one and on a real Davis event ID or correlation ID, and scrub the committed fixtures again
 
 ## Review fixes (Dec 2026)
 

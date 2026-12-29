@@ -118,6 +118,8 @@ def test_scrub_replaces_davis_ids_and_the_entity_inside_a_settings_object_id():
     assert dtscrub.check(raw) == [
         "entity: an entity ID inside a settings object ID",
         "entity: an entity ID other than a fake one",
+        "event: a Davis event ID other than a fake one",
+        "event: a correlation ID other than a fake one",
     ]
     s = dtscrub.Scrubber()
     text = s.scrub(raw)
@@ -138,6 +140,53 @@ def test_scrub_replaces_davis_ids_and_the_entity_inside_a_settings_object_id():
     }
     assert dtscrub.check(text) == []
     assert s.scrub(text) == text  # scrubbing a fixture changes nothing
+
+
+def test_scrub_replaces_the_uuid_inside_a_settings_object_id_and_the_correlation_tag():
+    """Kept as captured until AQA-237: opaque, but they are a tenant's own values."""
+    import base64
+
+    def settings_id(uuid: str) -> str:
+        frame = b"\xbe\xefT\xde\x15\xda\xde\xad"
+        raw = frame + b"\x00\x00\x00\x01\x00\x06tenant\x00\x06tenant\x00$" + uuid.encode() + frame
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    real = "0123abcd-4567-3def-8901-23456789abcd"
+    raw = json.dumps(
+        {
+            "objectId": settings_id(real),
+            "plain": real,
+            "window": settings_id("9a8b7c6d-5e4f-3a2b-9c1d-0e9f8a7b6c5d"),
+            "dt.event.correlation_tag": "0xabcdef0123456789abcdef0123456789",
+            "event.id": "1234567890123456789_1700000000000",
+            "dt.event.correlation_id": "abcdef0123456789abcdef0123456789",
+        }
+    )
+    assert dtscrub.check(raw) == [
+        "event: a Davis event ID other than a fake one",
+        "event: a correlation ID other than a fake one",
+        "event: a correlation tag other than a fake one",
+        "settings: an object UUID inside a settings object ID",
+    ]
+    s = dtscrub.Scrubber()
+    text = s.scrub(raw)
+    out = json.loads(text)
+    # The same UUID gets the same fake in plain text and inside the object ID.
+    assert out["plain"] == "00000000-0000-4000-8000-000000000001"
+    assert out["objectId"] == settings_id("00000000-0000-4000-8000-000000000001")
+    assert out["window"] == settings_id("00000000-0000-4000-8000-000000000002")
+    assert out["objectId"].startswith("vu9U3hXa3q0")
+    assert out["dt.event.correlation_tag"] == "0x" + "0" * 31 + "1"
+    assert dtscrub.check(text) == []
+    assert s.scrub(text) == text  # scrubbing a fixture changes nothing
+
+
+def test_scrubbing_the_committed_fixtures_changes_nothing():
+    """Every committed file is what the scrubber writes today, new rules included."""
+    s = dtscrub.Scrubber()
+    for path in dtscrub.fixture_files(FIXTURES):
+        text = path.read_text()
+        assert s.scrub(text) == text, path.name
 
 
 def test_check_finds_an_ip_address_outside_the_documentation_range():

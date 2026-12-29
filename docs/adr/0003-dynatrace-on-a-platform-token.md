@@ -120,3 +120,9 @@ Found on a second read of the reader change above. None of the three has been se
 | One rule name with policy-raised firings and firings with nothing behind them | The name left the authorless list, with nothing said | The same. The reason gives the count of firings with no setting behind them and says they are not in the authorless list |
 
 The authorless list is still per rule name. Counting the firings with nothing behind them in that list, apart from the others under the name, is not done.
+
+## Update, Dec 29, 2026: the last tenant values in the fixtures
+
+Two kinds of value were kept as captured: the object's own UUID inside a settings object ID (the seeded detector, the OS services policy, the maintenance window, three event correlation rules) and `dt.event.correlation_tag`. The fixtures of Dec 24 also still held one real Davis event ID and one correlation ID, from before the scrubber had rules for them. All are opaque IDs and none is a credential, but they are a tenant's own values.
+
+`scripts/dtscrub.py` now replaces them, with the same fake for a UUID in plain text and inside an object ID, and its check fails on a real one. Every committed fixture was scrubbed again: ten files changed, and only in those values. The links between files hold: a problem still names its event, and an event still names its detector or policy. The earlier values stay in the repo's history.

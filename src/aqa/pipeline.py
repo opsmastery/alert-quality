@@ -117,8 +117,8 @@ def noise_only_rules(analysis: Analysis) -> dict[str, dict]:
             if built_in:
                 reason += (
                     f" No setting is behind {built_in} of its {len(evs)} firings: built-in "
-                    "detection raised them under the same name. They are counted here and "
-                    "are not in the authorless list."
+                    "detection raised them under the same name. They are counted here too, "
+                    "and listed on their own under authorless detection."
                 )
         elif stats is not None and stats.detection_class == AUTHORLESS:
             reason = (
@@ -338,7 +338,7 @@ def build_report(
             "incidents": len(analysis.coverage),
             "missed_incidents": sum(1 for c in analysis.coverage if c.first_rule is None),
             "late_detections": sum(1 for c in analysis.coverage if c.late),
-            "authorless_rules": sum(1 for s in analysis.rules.values() if s.detection_class),
+            "authorless_rules": len(authorless_rows(analysis)),
             "findings": dict(sorted(by_detector.items())),
             "paging_connected": analysis.paging_connected,
             "evidence_connected": analysis.evidence_connected,

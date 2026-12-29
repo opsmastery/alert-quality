@@ -207,8 +207,14 @@ def render_html(report: dict) -> str:
                 if a["actioned"] is None
                 else f"{a['actioned']} ({_fmt(a['actionable_rate'], pct=True)})"
             )
+            shared = ""
+            if a.get("other_firings"):
+                shared = (
+                    f"<br><span class='dim'>{a['other_firings']} more firing(s) under this "
+                    "name have a rule or a setting behind them and are not counted here</span>"
+                )
             out.append(
-                f"<tr><td><code>{escape(a['rule'])}</code></td>"
+                f"<tr><td><code>{escape(a['rule'])}</code>{shared}</td>"
                 f"<td>{escape(', '.join(a['sources']))}</td><td class='dim'>none</td>"
                 f"<td>{escape(', '.join(a['services']))}</td><td class='n'>{len(a['entities'])}</td>"
                 f"<td class='n'>{a['firings']}</td><td class='n'>{a['pages']}</td>"

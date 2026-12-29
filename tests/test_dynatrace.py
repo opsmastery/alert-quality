@@ -587,7 +587,7 @@ def test_a_schema_no_capture_shows_is_named_as_unseen_in_the_reason():
 
 
 def test_a_name_shared_by_a_policy_and_built_in_detection_says_so():
-    """One rule name, firings of two kinds: the rule is not authorless, and the report says why."""
+    """One rule name, firings of two kinds: the built-in ones are listed apart from the rest."""
     captured = [f for f in _captured("closed")[0].values() if f.rule == UNDESIRABLE]
     assert len(captured) == 3
     record = {
@@ -600,11 +600,31 @@ def test_a_name_shared_by_a_policy_and_built_in_detection_says_so():
     built_in = problem_firing(record, {}, {}, {})  # hand-written: nothing behind it
     assert built_in.labels["detection_class"] == "authorless"
     report = _report_on(captured + [built_in])
-    assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
+    # The authorless list counts the one firing with nothing behind it, not the policy's three.
+    (listed,) = report["authorless_detection"]
+    assert listed["rule"] == UNDESIRABLE and listed["owner"] is None
+    assert listed["firings"] == 1 and listed["instances"] == 1 and listed["other_firings"] == 3
+    # No paging source: each firing counts as a page, and nothing can judge it.
+    assert listed["entities"] == [] and listed["pages"] == 1 and listed["actioned"] is None
+    assert report["summary"]["authorless_rules"] == 1
+    (finding,) = [f for f in report["findings"] if f["detector"] == "authorless_detection"]
+    assert "1 firing(s) in the window" in finding["summary"]
+    assert "3 more firing(s) under this name have a rule or a setting" in finding["summary"]
+    # The rule as a whole is not authorless: the policy has an author.
+    (rule,) = [r for r in report["rules"] if r["rule"] == UNDESIRABLE]
+    assert rule["detection_class"] == "" and rule["firings"] == 4
     row = {n["rule"]: n for n in report["noise_only"]}[UNDESIRABLE]
     assert row["firings"] == 4 and OS_POLICY_SCHEMA in row["reason"]
     assert "No setting is behind 1 of its 4 firings" in row["reason"]
-    assert "are not in the authorless list" in row["reason"]
+    assert "listed on their own under authorless detection" in row["reason"]
+    html = render_html(report)
+    assert "3 more firing(s) under this name" in html
+
+    # A name with only built-in firings is listed as before, with nothing left out.
+    alone = _report_on([built_in])["authorless_detection"][0]
+    assert alone["firings"] == 1 and alone["other_firings"] == 0
+    # And a name with only policy firings is not listed at all.
+    assert _report_on(captured)["authorless_detection"] == []
 
 
 @pytest.mark.parametrize(

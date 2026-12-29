@@ -117,9 +117,9 @@ Found on a second read of the reader change above. None of the three has been se
 |---|---|---|
 | A detector sets the same event name as a policy's problem | The name fallback ran first and tied the problem to the detector | The event's settings object wins. The name fallback runs only when no event names a settings object |
 | A settings schema other than `builtin:os-services-monitoring` | Read as written by a person, with nothing said | Read the same way. The report's reason says aqa has not been checked against that schema and assumes somebody configured it |
-| One rule name with policy-raised firings and firings with nothing behind them | The name left the authorless list, with nothing said | The same. The reason gives the count of firings with no setting behind them and says they are not in the authorless list |
+| One rule name with policy-raised firings and firings with nothing behind them | The name left the authorless list, with nothing said | The authorless list counts firing by firing. It lists the firings with nothing behind them and says how many more the name has (`other_firings`). The noise only reason gives the same count |
 
-The authorless list is still per rule name. Counting the firings with nothing behind them in that list, apart from the others under the name, is not done.
+The rule's own row, with its score and grade, still covers every firing under the name, and its `detection_class` is empty when the name is shared.
 
 ## Update, Dec 29, 2026: the last tenant values in the fixtures
 

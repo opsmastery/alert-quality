@@ -24,6 +24,7 @@ from aqa.ingest.dynatrace import (
     base_url,
     detector_rule,
     event_detectors,
+    event_settings,
     read_detectors,
     read_problems,
 )
@@ -276,8 +277,10 @@ def test_config_knows_the_dynatrace_source(tmp_path):
 
 
 # ---- problems (AQA-220) ---------------------------------------------------------------------
-# No tenant has returned a problem record: these run on hand-written fixtures that follow the
-# documented fields. See tests/fixtures/dynatrace/unverified/README.md.
+# Hand-written records for what no capture shows yet: severity, a service entity, a duplicate,
+# a muted problem and built-in detection with no settings object behind it. An active problem
+# and one under maintenance are tested on captured records further down (AQA-230).
+# See tests/fixtures/dynatrace/unverified/README.md.
 PROBLEMS = fixture("unverified/davis_problems_result.json")
 EVENTS = fixture("unverified/davis_events_result.json")
 EMPTY = fixture("query/davis_problems_result.json")  # captured: a real answer with no records
@@ -302,7 +305,6 @@ def test_problems_become_firings_tied_to_their_detector():
         ("Response time degradation", "P-261103"),
         ("CPU saturation", "P-261105"),
         ("Response time degradation", "P-261107"),
-        (SEED, "P-261106"),
     ]  # P-261104 is a duplicate merged into another problem
     assert all(f.source == "dynatrace" for f in firings)
 
@@ -314,10 +316,7 @@ def test_problems_become_firings_tied_to_their_detector():
     assert first.labels["category"] == "CUSTOM_ALERT" and first.severity == ""
     assert "entity" not in first.labels  # a detector on a split timeseries names no entity
     # The same detector with no entity is one instance: flapping is counted across problems.
-    assert firings[1].fingerprint == first.fingerprint == firings[5].fingerprint
-
-    active = firings[5]
-    assert active.labels["problem"] == "P-261106" and active.end is None
+    assert firings[1].fingerprint == first.fingerprint
 
     slow = firings[2]
     assert slow.labels["detector_link"] == "none" and "dynatrace_object_id" not in slow.labels
@@ -331,10 +330,9 @@ def test_problems_become_firings_tied_to_their_detector():
     cpu = firings[3]
     assert cpu.labels["entity"] == "HOST-0000000000000001"  # from the deprecated ID list
     assert cpu.labels["entity_type"] == "dt.entity.host"
-    assert cpu.labels["muted"] == "true" and cpu.labels["maintenance"] == "true"
+    assert cpu.labels["muted"] == "true"
     # Every other record carries NOT_MUTED, as a real one does: only the muted one is labelled.
     assert [f.labels["problem"] for f in firings if "muted" in f.labels] == ["P-261105"]
-    assert [f.labels["problem"] for f in firings if "maintenance" in f.labels] == ["P-261105"]
 
     # Read only: two POSTs, both to query:execute, each with a time frame and both limits.
     assert [(m, p) for m, p, _ in transport.requests] == [("POST", QUERY_EXECUTE)] * 2
@@ -387,6 +385,147 @@ def test_a_captured_problem_becomes_a_firing_tied_to_its_detector():
     assert client.log.queries == 2 and client.log.scanned_bytes == 72402
 
 
+# ---- a problem OneAgent raised, captured in three states (AQA-230) ---------------------------
+# Dec 29, 2026: an OS services monitoring policy on the monitored host caught a failed systemd
+# unit. Read while a maintenance window was on, then with a problem open, then closed.
+OS_POLICY_SCHEMA = "builtin:os-services-monitoring"
+UNDESIRABLE = "Service is in an undesirable state"
+DEC_22 = datetime(2026, 12, 22, tzinfo=UTC)
+
+
+def _captured(state, rules=None):
+    problems = fixture(f"query/davis_problems_builtin_{state}_result.json")
+    events = fixture(f"query/davis_events_builtin_{state}_result.json")
+
+    def answer(payload):
+        return problems if "dt.davis.problems" in payload["query"] else events
+
+    client, _ = _query_client(answer)
+    rules = _rules() if rules is None else rules
+    firings = read_problems({}, DEC_22, DEC_22 + timedelta(days=8), rules, client=client)
+    return {f.labels["problem"]: f for f in firings}, problems["result"]["records"], client
+
+
+def test_a_captured_oneagent_problem_is_read_while_active():
+    firings, records, _ = _captured("active")
+    assert list(firings) == ["P-2612241", "P-2612281", "P-2612291", "P-2612292"]
+    assert firings["P-2612241"].rule == SEED  # the custom alert is still tied to its detector
+
+    record = records[-1]
+    assert record["event.status"] == "ACTIVE" and "event.end" not in record
+    active = firings["P-2612292"]
+    assert active.rule == UNDESIRABLE and active.end is None
+    assert active.start == datetime(2026, 12, 29, 15, 12, 40, 85000, tzinfo=UTC)
+    assert active.labels["category"] == "AVAILABILITY"
+
+    # Affected entity: the current field, a list of id, type and name. No deprecated ID list.
+    assert record["smartscape.affected_entities"] == [
+        {"id": "OS_SERVICE-0000000000000001", "type": "OS_SERVICE", "name": "aqa-davis-test"}
+    ]
+    assert "affected_entity_ids" not in record
+    assert active.labels["entity"] == "OS_SERVICE-0000000000000001"
+    assert active.labels["entity_type"] == "OS_SERVICE"
+    assert "service" not in active.labels and "entities" not in active.labels
+    # The host is a related entity, not an affected one, and is not taken as the entity.
+    assert record["smartscape.related_entities"][0]["type"] == "HOST"
+
+    # Severity and root cause: this problem carries neither field, and none is made up.
+    assert "event.severity" not in record and "root_cause_entity_id" not in record
+    assert active.severity == "" and active.labels["severity"] == ""
+    assert not [k for k in active.labels if "root_cause" in k]
+
+    # Mute status: nobody muted it, and the record says NOT_MUTED.
+    assert record["dt.davis.mute.status"] == "NOT_MUTED"
+    assert "muted" not in active.labels and "maintenance" not in active.labels
+    assert record["dt.davis.is_duplicate"] is False
+
+
+def test_a_captured_oneagent_problem_names_the_policy_that_raised_it():
+    """A settings object raised it, of a schema aqa does not read: a person wrote that policy."""
+    firings, records, _ = _captured("active")
+    events = fixture("query/davis_events_builtin_active_result.json")["result"]["records"]
+    (event_id,) = records[-1]["dt.davis.event_ids"]
+    object_id, schema = event_settings(events)[event_id]
+    assert schema == OS_POLICY_SCHEMA and event_id not in event_detectors(events)
+
+    for problem in ("P-2612281", "P-2612291", "P-2612292"):
+        labels = firings[problem].labels
+        assert labels["detector_link"] == "settings"
+        assert labels["dynatrace_settings_object_id"] == object_id
+        assert labels["dynatrace_settings_schema"] == OS_POLICY_SCHEMA
+        assert "detection_class" not in labels  # not authorless: the policy has an author
+        assert "dynatrace_object_id" not in labels  # and not a detector that was deleted
+    # One policy on one entity is one instance, whatever the problem.
+    assert len({firings[p].fingerprint for p in ("P-2612281", "P-2612291", "P-2612292")}) == 1
+    assert firings["P-2612241"].labels["detector_link"] == "event"
+
+
+def test_a_captured_oneagent_problem_is_read_closed_and_the_scan_is_counted():
+    firings, records, client = _captured("closed")
+    record = records[-1]
+    assert record["event.status"] == "CLOSED" and record["event.status_transition"] == "RESOLVED"
+    closed = firings["P-2612292"]
+    assert closed.end == datetime(2026, 12, 29, 15, 15, 42, 970000, tzinfo=UTC)
+    assert closed.end - closed.start == timedelta(seconds=182, microseconds=885000)
+    assert record["resolved_problem_duration"] == "182885000000"  # nanoseconds, as text
+    assert "muted" not in closed.labels and "maintenance" not in closed.labels
+    # The same problem, active and closed, is the same instance.
+    assert closed.fingerprint == _captured("active")[0]["P-2612292"].fingerprint
+    assert client.log.queries == 2 and client.log.scanned_bytes == 350008 + 460706
+
+
+def test_a_maintenance_window_flags_a_captured_problem_and_does_not_mute_it():
+    """The window was "detect problems and don't alert". It set the flag and left the mute status."""
+    for state in ("suppressed", "active", "closed"):
+        firings, records, _ = _captured(state)
+        record = next(r for r in records if r["display_id"] == "P-2612281")
+        assert record["maintenance.is_under_maintenance"] is True
+        assert len(record["dt.maintenance_window_ids"]) == 1
+        assert record["dt.davis.mute.status"] == "NOT_MUTED"
+        assert firings["P-2612281"].labels["maintenance"] == "true"
+        assert "muted" not in firings["P-2612281"].labels
+        assert [p for p, f in firings.items() if "maintenance" in f.labels] == ["P-2612281"]
+        assert not any(r["dt.davis.mute.status"] == "MUTED" for r in records)  # still unseen
+
+
+def test_events_under_a_maintenance_window_open_no_problem_until_it_ends():
+    firings, records, _ = _captured("suppressed")
+    assert list(firings) == ["P-2612241", "P-2612281"]
+    events = fixture("query/davis_events_builtin_suppressed_result.json")["result"]["records"]
+    held = [e for e in events if e.get("dt.davis.is_problem_suppressed")]
+    assert len(held) == 5 and {e["dt.settings.schema_id"] for e in held} == {OS_POLICY_SCHEMA}
+    assert all(e["maintenance.is_under_maintenance"] is True for e in held)
+    assert all(e["dt.davis.mute.status"] == "NOT_MUTED" for e in held)
+    # Four fired after the window began. None of them is behind a problem while it is on.
+    listed = {i for r in records for i in r["dt.davis.event_ids"]}
+    waiting = [e for e in held if e["event.id"] not in listed]
+    assert len(waiting) == 4 and waiting[-1]["event.status"] == "ACTIVE"
+
+    # Once the window ended, the event that was still active opened a problem.
+    after = fixture("query/davis_problems_builtin_active_result.json")["result"]["records"]
+    late = next(r for r in after if r["display_id"] == "P-2612291")
+    assert late["dt.davis.event_ids"] == [waiting[-1]["event.id"]]
+    assert late["event.start"] == waiting[-1]["event.start"]
+    assert late["maintenance.is_under_maintenance"] is False
+
+
+def test_a_policy_raised_problem_is_noise_only_and_not_authorless():
+    firings, _, _ = _captured("closed")
+    ds = Dataset(
+        DEC_22,
+        DEC_22 + timedelta(days=8),
+        ["dynatrace_detectors", "dynatrace_problems"],
+        firings=list(firings.values()),
+        remote_rules=_rules(),
+    )
+    report = run(ds, make_config())
+    assert report["authorless_detection"] == [] and report["summary"]["authorless_rules"] == 0
+    listed = {n["rule"]: n for n in report["noise_only"]}
+    assert OS_POLICY_SCHEMA in listed[UNDESIRABLE]["reason"]
+    assert "does not read" in listed[UNDESIRABLE]["reason"]
+    assert listed[UNDESIRABLE]["definition"] is None and listed[UNDESIRABLE]["firings"] == 3
+
+
 @pytest.mark.parametrize(
     ("status", "muted"),
     [
@@ -429,7 +568,7 @@ def test_problem_falls_back_to_the_event_name_when_no_event_names_a_detector():
     client, _ = _query_client(answer)
     firings = read_problems({}, T0, END, _rules(), client=client)
     seed = [f for f in firings if f.rule == SEED]
-    assert len(seed) == 3 and {f.labels["detector_link"] for f in seed} == {"name"}
+    assert len(seed) == 2 and {f.labels["detector_link"] for f in seed} == {"name"}
     # Two detectors that set the same event name: the name proves nothing, so no link.
     twin = _rules() + [detector_rule({**copy.deepcopy(DETECTORS["items"][0]), "objectId": "twin"})]
     firings = read_problems({}, T0, END, twin, client=client)
@@ -484,8 +623,8 @@ def test_a_full_page_splits_the_window_and_drops_repeats():
 
 def test_a_minute_that_fills_the_page_fails():
     client, _ = _query_client(_by_table)
-    with pytest.raises(SourceError, match="more than 7 records in one minute"):
-        read_problems({"record_limit": 7}, T0, T0 + timedelta(minutes=1), _rules(), client=client)
+    with pytest.raises(SourceError, match="more than 6 records in one minute"):
+        read_problems({"record_limit": 6}, T0, T0 + timedelta(minutes=1), _rules(), client=client)
 
 
 def _with_grail(**grail):
@@ -567,9 +706,9 @@ def test_ingest_stores_problems_and_reports_scanned_bytes(tmp_path):
         summary = run_ingest(cfg, store, T0, END, dynatrace=client)
         ds = store.load()
     assert summary.sources == ["dynatrace_detectors", "dynatrace_problems"]
-    assert summary.counts["firings"] == 6 and summary.counts["dynatrace_queries"] == 2
+    assert summary.counts["firings"] == 5 and summary.counts["dynatrace_queries"] == 2
     assert summary.counts["dynatrace_scanned_bytes"] == 1200
-    assert len(ds.firings) == 6 and {f.source for f in ds.firings} == {"dynatrace"}
+    assert len(ds.firings) == 5 and {f.source for f in ds.firings} == {"dynatrace"}
     assert ds.firings[0].labels["problem"] == "P-261101"
 
 
